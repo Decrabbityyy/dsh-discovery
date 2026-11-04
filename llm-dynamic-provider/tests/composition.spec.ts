@@ -4,8 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import type { Fiber } from '@deepseek-ai/cordis'
 import LlmRuntime from '@deepseek-ai/dsh-llm'
-import { DYNAMIC_PROBE_PATH } from 'dsh-llm-discovery/engine'
-import { CATALOG_SERVICE } from 'dsh-llm-discovery/vocabulary'
+import { CATALOG_SERVICE, DYNAMIC_PROBE_PATH, DYNAMIC_ROUTES_PATH } from 'dsh-llm-discovery/vocabulary'
 import * as dynamicProvider from '../src/index.ts'
 import type { RouteProfile } from '../src/config.ts'
 import { formsStub } from './settings-stub.ts'
@@ -41,16 +40,24 @@ function catalogService(): Record<string, unknown> {
   }
 }
 
+interface RegisteredRoute {
+  readonly path: string
+  readonly handler: (req: unknown, res: unknown) => unknown
+}
+
 /** A registry that mirrors the real webServer: duplicate paths throw, the disposer frees the path. */
-function pathRegistry(live: Map<string, number>): { register(route: { path: string }): () => void } {
+function routeRegistry(routes: Map<string, RegisteredRoute>): { register(route: RegisteredRoute): () => void } {
   return {
-    register(route: { path: string }): () => void {
-      if (live.has(route.path)) throw new Error(`duplicate ${route.path}`)
-      live.set(route.path, (live.get(route.path) ?? 0) + 1)
-      return () => { live.delete(route.path) }
+    register(route: RegisteredRoute): () => void {
+      if (routes.has(route.path)) throw new Error(`duplicate ${route.path}`)
+      routes.set(route.path, route)
+      return () => { routes.delete(route.path) }
     },
   }
 }
+
+/** connection 的鉴权面替身：这个组合里一律放行。 */
+const ALLOW_ALL = { requestRejection: () => undefined }
 
 /** 组合层写下来的那份配置：volatile 字段在这里是普通值，注册表按插件的 schema 解析成引用后才交给 `apply`。 */
 type RawConfig = {
@@ -138,54 +145,56 @@ describe('plugin composition', () => {
   it('recycles its web endpoints across an unload/reload cycle', async () => {
     // The plugin must release its endpoints on dispose so the next mount
     // registers them cleanly.
-    const live = new Map<string, number>()
+    const routes = new Map<string, RegisteredRoute>()
     const fresh = new Context()
     await fresh.plugin(LlmRuntime)
     const forms = formsStub()
     fresh.provide('settings', forms.service as never)
-    fresh.provide('webServer', pathRegistry(live))
+    fresh.provide('connection', ALLOW_ALL as never)
+    fresh.provide('webServer', routeRegistry(routes) as never)
     fresh.provide(CATALOG_SERVICE, catalogService())
 
     const first = await fresh.plugin(dynamicProvider)
     forms.attach(first)
-    expect(live.has('/llm-dynamic-provider/routes')).toBe(true)
-    expect(live.has(DYNAMIC_PROBE_PATH)).toBe(true)
-    expect(live.size).toBe(2)
+    await vi.waitFor(() => { expect(routes.size).toBe(2) })
+    expect(routes.has(DYNAMIC_ROUTES_PATH)).toBe(true)
+    expect(routes.has(DYNAMIC_PROBE_PATH)).toBe(true)
     await first.dispose()
-    expect(live.size).toBe(0)
+    expect(routes.size).toBe(0)
 
     // A second mount re-registers the endpoints without a duplicate rejection.
     const second = await fresh.plugin(dynamicProvider)
     forms.attach(second)
-    expect(live.size).toBe(2)
+    await vi.waitFor(() => { expect(routes.size).toBe(2) })
     await second.dispose()
-    expect(live.size).toBe(0)
+    expect(routes.size).toBe(0)
     await fresh.fiber.dispose()
   })
 
   it('registers its endpoints when the web server mounts after the plugin', async () => {
-    // The real web server's service is visible only while its own fiber is
-    // active, which is after its listen resolves; the settings page's endpoints
-    // must still appear when this plugin mounted first.
-    const live = new Map<string, number>()
+    // The web server's service is visible only while its own fiber is active
+    // (its listen has resolved); the settings page's endpoints must still appear
+    // when this plugin mounted first.
+    const routes = new Map<string, RegisteredRoute>()
     const fresh = new Context()
     await fresh.plugin(LlmRuntime)
     const forms = formsStub()
     fresh.provide('settings', forms.service as never)
+    fresh.provide('connection', ALLOW_ALL as never)
     fresh.provide(CATALOG_SERVICE, catalogService())
     const fiber = await fresh.plugin(dynamicProvider)
     forms.attach(fiber)
-    expect(live.size).toBe(0)
+    expect(routes.size).toBe(0)
 
-    fresh.provide('webServer', pathRegistry(live))
+    fresh.provide('webServer', routeRegistry(routes) as never)
     await vi.waitFor(() => {
-      expect(live.has('/llm-dynamic-provider/routes')).toBe(true)
-      expect(live.has(DYNAMIC_PROBE_PATH)).toBe(true)
+      expect(routes.has(DYNAMIC_ROUTES_PATH)).toBe(true)
+      expect(routes.has(DYNAMIC_PROBE_PATH)).toBe(true)
     })
 
     // Disposing the plugin must withdraw what the late web server registered.
     await fiber.dispose()
-    expect(live.size).toBe(0)
+    expect(routes.size).toBe(0)
     await fresh.fiber.dispose()
   })
 })

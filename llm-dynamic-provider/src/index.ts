@@ -13,8 +13,8 @@ import { discoverDynamicProviders } from './provider.ts'
 import type { DynamicProviderProfile } from './provider.ts'
 import { loaderEntryId, onVolatileUpdate } from 'dsh-llm-discovery/loader-config'
 import { catalogReasoningEfforts, discoverEndpoint, enrichModels, resolveDiscoveryConfig } from 'dsh-llm-discovery/engine'
-import { CATALOG_SERVICE, DYNAMIC_PROBE_PATH, DYNAMIC_ROUTES_PATH } from 'dsh-llm-discovery/vocabulary'
-import type { CatalogStatus, SharedCatalog } from 'dsh-llm-discovery/vocabulary'
+import { CATALOG_SERVICE, DYNAMIC_PROBE_PATH, DYNAMIC_ROUTES_PATH, messageOf, readJsonBody, rejectUnauthorized, ROUTE_PATTERN, sendError, sendJson } from 'dsh-llm-discovery/vocabulary'
+import type { CatalogStatus, ConnectionGateFace, RouteResponse, SharedCatalog, WebServerRouteFace } from 'dsh-llm-discovery/vocabulary'
 
 export { Config } from './config.ts'
 export type { RouteProfile } from './config.ts'
@@ -22,15 +22,6 @@ export { catalogReasoningEfforts } from 'dsh-llm-discovery/engine'
 export type { ReasoningEfforts } from 'dsh-llm-discovery/engine'
 export { assembleProfile, discoverDynamicProviders, toModel } from './provider.ts'
 export type { DiscoveryDeps, DiscoveryOutcome, DynamicProviderProfile } from './provider.ts'
-
-/** The minimal webServer face this plugin reads: named exact-path route registration. */
-interface WebServerFace {
-  register(route: {
-    kind: 'exact'
-    path: string
-    handler: (req: unknown, res: { statusCode: number; setHeader(name: string, value: string): void; end(body: string): void }) => void | Promise<void>
-  }): () => void
-}
 
 export const name = 'llm-dynamic-provider'
 /** llm 注册表、设置表单写入面，以及 dsh-llm-discovery 提供的 models.dev 目录。 */
@@ -61,41 +52,12 @@ export function apply(ctx: Context, config?: Config): void {
   // 目录由 dsh-llm-discovery 提供（`inject` 保证它在）：facts 查询、模态与状态都读它。
   const catalog = ctx.get(CATALOG_SERVICE) as SharedCatalog
 
-  // The route read/write endpoint.
-  const readBody = (req: unknown): Promise<unknown> => new Promise((resolve, reject) => {
-    const chunks: Buffer[] = []
-    // The web server passes a Node IncomingMessage; only its stream events are read.
-    const stream = req as { on(event: 'data', cb: (chunk: Buffer) => void): void; on(event: 'end', cb: () => void): void; on(event: 'error', cb: (error: Error) => void): void }
-    stream.on('data', (chunk) => { chunks.push(chunk) })
-    stream.on('end', () => {
-      try {
-        resolve(JSON.parse(Buffer.concat(chunks).toString('utf8')))
-      } catch (error) {
-        reject(error instanceof Error ? error : new Error(String(error)))
-      }
-    })
-    stream.on('error', (error) => { reject(error) })
-  })
-  const sendJson = (res: { statusCode: number; setHeader(name: string, value: string): void; end(body: string): void }, status: number, body: unknown): void => {
-    res.statusCode = status
-    res.setHeader('content-type', 'application/json')
-    res.end(JSON.stringify(body))
-  }
   /** One route-table write, answered with the table as it reads after the write. */
-  const writeRoute = async (
-    res: { statusCode: number; setHeader(name: string, value: string): void; end(body: string): void },
-    req: unknown,
-  ): Promise<void> => {
-    let body: { op?: unknown; routeId?: unknown; route?: unknown }
-    try {
-      body = await readBody(req) as typeof body
-    } catch {
-      sendJson(res, 400, { error: 'invalid JSON body' })
-      return
-    }
+  const writeRoute = async (res: RouteResponse, payload: unknown): Promise<void> => {
+    const body = (payload ?? {}) as { op?: unknown; routeId?: unknown; route?: unknown }
     const routeId = typeof body.routeId === 'string' ? body.routeId : ''
-    if (!/^[a-z0-9-]+$/.test(routeId)) {
-      sendJson(res, 400, { error: 'routeId must be lowercase letters, digits, and hyphens' })
+    if (!ROUTE_PATTERN.test(routeId)) {
+      sendError(res, 400, 'routeId must be lowercase letters, digits, and hyphens')
       return
     }
     try {
@@ -104,11 +66,11 @@ export function apply(ctx: Context, config?: Config): void {
       } else if (body.op === 'unset') {
         await ctx.settings.mutate(settingsTarget(), [{ op: 'unset', path: ['routes', routeId] }])
       } else {
-        sendJson(res, 400, { error: 'op must be set or unset' })
+        sendError(res, 400, 'op must be set or unset')
         return
       }
     } catch (error) {
-      sendJson(res, 422, { error: error instanceof Error ? error.message : String(error) })
+      sendError(res, 422, messageOf(error))
       return
     }
     sendJson(res, 200, { routes: declaredRoutes() })
@@ -116,7 +78,9 @@ export function apply(ctx: Context, config?: Config): void {
 
   // The discovery offer doubles as the loaded-signal the settings panel
   // probes: it answers only while this plugin is mounted. The reply carries the
-  // catalog's reasoning levels, which the panel preselects.
+  // endpoint's own levels (catalog as fallback); the host projects the reply
+  // down to its contract fields, so a browser sees them only once the contract
+  // carries them.
   const discovery = resolveDiscoveryConfig(config)
   ctx.llm.registerModelDiscovery(DYNAMIC_NS, async (request) => {
     const raw = await discoverEndpoint(request, discovery)
@@ -128,7 +92,7 @@ export function apply(ctx: Context, config?: Config): void {
         ...model.name === undefined && fact?.displayName !== undefined ? { name: fact.displayName } : {},
         ...model.contextWindow === undefined && fact?.contextWindow !== undefined ? { contextWindow: fact.contextWindow } : {},
         ...model.maxTokens === undefined && fact?.maxTokens !== undefined ? { maxTokens: fact.maxTokens } : {},
-        reasoningEfforts: catalogReasoningEfforts(model.id),
+        reasoningEfforts: model.reasoningEfforts ?? catalogReasoningEfforts(model.id),
       }
     })
   })
@@ -158,7 +122,7 @@ export function apply(ctx: Context, config?: Config): void {
   })
 
   /** Swap the served profile set: register on first use, replace after that. */
-  const serve = (next: Map<string, DynamicProviderProfile>): void => {
+  const swapProfiles = (next: Map<string, DynamicProviderProfile>): void => {
     current = next
     const names = [...next.keys()]
     if (registration === undefined) {
@@ -211,58 +175,49 @@ export function apply(ctx: Context, config?: Config): void {
       if (name in routes && !outcome.discovered.has(name)) next.set(name, profile)
     }
     for (const [name, profile] of outcome.discovered) next.set(name, profile)
-    serve(next)
+    swapProfiles(next)
     return [
       ...[...outcome.discovered].map(([route, profile]) => ({ route, models: profile.piProvider.getModels().length })),
       ...outcome.failed.map(({ route, message }) => ({ route, error: message })),
     ]
   }
 
-  // 「模型目录」区块读的端点：GET 报状态，POST 重读目录并重新探测所有路由。
+  /** 「模型目录」区块读的端点：不刷新时报状态，带 `refresh` 时重读目录并重新探测所有路由。 */
   const routeStatus = (): DynamicRouteStatus => ({
     routes: Object.keys(declaredRoutes()).length,
     modelsDev: catalog.status(),
   })
 
   /**
-   * Register both HTTP endpoints the settings page calls. The web server's
-   * service is visible only once its own fiber is active (its listen has
-   * resolved), and this plugin may mount first — so the caller either hands over
-   * an already-ready context or waits for the service through `inject`. A
-   * deployment without a web server never runs this.
+   * 设置页的两个端点由本插件自己注册（fiber 归属、卸载撤销都照旧），但每条路由进门
+   * 先过 connection 的会话 cookie 与 Host/Origin 校验，不再是能绕开鉴权的裸路由。
    */
-  const serveEndpoints = (scope: Context): void => {
-    const webServer = scope.get('webServer') as WebServerFace | undefined
-    if (webServer === undefined) return
-    // 路由声明的读写端点：GET 报文，POST set/unset。
+  const serve = (scope: Context): void => {
+    const connection = scope.get('connection') as ConnectionGateFace | undefined
+    const webServer = scope.get('webServer') as WebServerRouteFace | undefined
+    if (connection === undefined || webServer === undefined) return
+    // 路由声明的读写端点：body 是 JSON，`read` 读表，`set`/`unset` 写表。
     scope.effect(() => webServer.register({
       kind: 'exact',
       path: DYNAMIC_ROUTES_PATH,
       handler: async (req, res) => {
-        const method = (req as { method?: string }).method ?? 'GET'
-        if (method === 'GET') {
+        if (rejectUnauthorized(connection, req, res)) return
+        const payload = await readJsonBody(req)
+        if ((payload as { op?: unknown } | undefined)?.op === 'read') {
           sendJson(res, 200, { routes: declaredRoutes() })
           return
         }
-        if (method !== 'POST') {
-          sendJson(res, 405, { error: 'method not allowed' })
-          return
-        }
-        await writeRoute(res, req)
+        await writeRoute(res, payload)
       },
     }), 'llm-dynamic-provider: routes endpoint')
-    // 「模型目录」区块读的端点：GET 报状态，POST 重读目录并重新探测所有路由。
     scope.effect(() => webServer.register({
       kind: 'exact',
       path: DYNAMIC_PROBE_PATH,
       handler: async (req, res) => {
-        const method = (req as { method?: string }).method ?? 'GET'
-        if (method === 'GET') {
+        if (rejectUnauthorized(connection, req, res)) return
+        const request = ((await readJsonBody(req)) ?? {}) as { refresh?: unknown }
+        if (request.refresh !== true) {
           sendJson(res, 200, routeStatus())
-          return
-        }
-        if (method !== 'POST') {
-          sendJson(res, 405, { error: 'method not allowed' })
           return
         }
         const modelsDev = await catalog.refresh()
@@ -272,9 +227,8 @@ export function apply(ctx: Context, config?: Config): void {
     }), 'llm-dynamic-provider: probe endpoint')
   }
 
-  // The web server may mount after this plugin; the inject waits for it.
-  if (ctx.get('webServer') === undefined) ctx.inject(['webServer'], serveEndpoints)
-  else serveEndpoints(ctx)
+  // Both services may mount after this plugin; the inject waits for them.
+  ctx.inject(['connection', 'webServer'], serve)
 
   // Hot-edit: adding or editing a route reprobes without a restart, and removing
   // one withdraws its route on the same pass. The directory re-syncs with it.

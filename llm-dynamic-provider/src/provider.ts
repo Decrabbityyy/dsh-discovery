@@ -10,7 +10,7 @@ import { assertUsableApiKey, LlmError, resolveRetryPolicy } from '@deepseek-ai/d
 import type { Context } from '@deepseek-ai/cordis'
 import type { ResolvedPiAiProviderProfile } from '@deepseek-ai/dsh-llm-pi-ai'
 import { discoverEndpoint, enrichModels, resolveDiscoveryConfig, catalogReasoningEfforts } from 'dsh-llm-discovery/engine'
-import type { LlmDiscoveredModel } from '@deepseek-ai/dsh-llm'
+import type { DiscoveredModel } from 'dsh-llm-discovery/engine'
 import type { Config, RouteProfile } from './config.ts'
 
 /** The wire protocols a dynamic route may speak, mapped to pi-ai's lazy API factories. */
@@ -53,8 +53,10 @@ async function resolveKey(ctx: Context, ref: string | undefined): Promise<string
 }
 
 /** Translate one discovered model into a pi-ai `Model`. */
-export function toModel(routeName: string, route: RouteProfile, discovered: LlmDiscoveredModel, inputModalities?: readonly string[]): Model<Api> {
-  const reasoningEfforts = catalogReasoningEfforts(discovered.id)
+export function toModel(routeName: string, route: RouteProfile, discovered: DiscoveredModel, inputModalities?: readonly string[]): Model<Api> {
+  // 端点自报的档位与图片支持优先，目录只作兜底。
+  const reasoningEfforts = discovered.reasoningEfforts ?? catalogReasoningEfforts(discovered.id)
+  const inputs = discovered.inputModalities ?? inputModalities
   return {
     id: discovered.id,
     name: discovered.name ?? discovered.id,
@@ -64,9 +66,7 @@ export function toModel(routeName: string, route: RouteProfile, discovered: LlmD
     provider: routeName,
     baseUrl: route.baseURL,
     reasoning: reasoningEfforts !== undefined,
-    // The catalog records the accepted input modalities; an unknown id stays
-    // text-only (pi-ai's own default for a model it cannot size).
-    input: (inputModalities === undefined || inputModalities.length === 0 ? ['text'] : inputModalities) as Model<Api>['input'],
+    input: (inputs === undefined || inputs.length === 0 ? ['text'] : inputs) as Model<Api>['input'],
     cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
     contextWindow: discovered.contextWindow ?? route.defaultContextWindow ?? DEFAULT_CONTEXT_WINDOW,
     maxTokens: discovered.maxTokens ?? route.defaultMaxTokens ?? DEFAULT_MAX_TOKENS,

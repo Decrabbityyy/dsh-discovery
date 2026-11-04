@@ -59,6 +59,58 @@ describe('discoverDynamicProviders', () => {
     for (const model of models) expect(model.provider).toBe('gw')
   })
 
+  it('serves the thinking levels the endpoint declares, over the bundled catalog’s guess', async () => {
+    const context = await boot()
+    server = await startProbeServer({
+      '/models': {
+        body: JSON.stringify({
+          data: [
+            // 目录里没有这条 id：档位只能来自端点。
+            { id: 'acme-reasoner', reasoning_supported_efforts: ['low', 'high', 'max'] },
+            // 目录里有这条 id，但端点自己报的档位更权威。
+            { id: 'deepseek-v4-flash', reasoning_supported_efforts: ['none', 'high'] },
+          ],
+        }),
+      },
+    })
+    const outcome = await discoverDynamicProviders(context, {
+      gw: { baseURL: server.url, api: 'openai-completions' },
+    }, undefined, { signal: undefined })
+
+    expect(outcome.failed).toEqual([])
+    const models = outcome.discovered.get('gw')?.piProvider.getModels() ?? []
+    const reasoner = models.find(model => model.id === 'acme-reasoner')
+    expect(reasoner?.reasoning).toBe(true)
+    expect(reasoner?.thinkingLevelMap).toEqual({ low: 'low', high: 'high', max: 'max' })
+    const flash = models.find(model => model.id === 'deepseek-v4-flash')
+    expect(flash?.reasoning).toBe(true)
+    expect(flash?.thinkingLevelMap).toEqual({ off: null, high: 'high' })
+  })
+
+  it('serves the input modalities the endpoint declares, over the catalog’s record', async () => {
+    const context = await boot()
+    server = await startProbeServer({
+      '/models': {
+        body: JSON.stringify({
+          data: [
+            // 目录里没有这条 id：图片支持只能来自端点。
+            { id: 'acme-vision', supports_images: true },
+            // 目录记着这条收图片，端点自己说只收文本——按端点。
+            { id: 'claude-haiku-4-5', supports_images: false },
+          ],
+        }),
+      },
+    })
+    const outcome = await discoverDynamicProviders(context, {
+      gw: { baseURL: server.url, api: 'openai-completions' },
+    }, undefined, { signal: undefined })
+
+    expect(outcome.failed).toEqual([])
+    const models = outcome.discovered.get('gw')?.piProvider.getModels() ?? []
+    expect(models.find(model => model.id === 'acme-vision')?.input).toEqual(['text', 'image'])
+    expect(models.find(model => model.id === 'claude-haiku-4-5')?.input).toEqual(['text'])
+  })
+
   it('enriches a model the bundled catalog misses from the models.dev facts', async () => {
     // The fixture id is deliberately fictional: a real vendor id drifts into the bundled pi-ai catalog over time (grok-4.6 did, once 0.85 shipped),
     const context = await boot()
