@@ -1,89 +1,46 @@
 # DeepSeek Harness 模型发现插件
 
-这组插件帮助你从 Ollama、LM Studio、llama.cpp、LiteLLM、OpenAI 兼容网关、Anthropic 和 Google Gemini 端点发现模型并加入 DeepSeek Harness。
+从 Ollama、LM Studio、llama.cpp、LiteLLM、OpenAI 兼容网关、Anthropic 和 Google Gemini 端点发现模型，并把它们加进 DeepSeek Harness。
 
-## 选择插件
+![「模型发现」页探测一个本地端点后得到的结果表](docs/images/discovery-probe.png)
 
-| 插件 | 用途 | 适合场景 |
+*上图是「设置」→「模型发现」→「探测与采纳」：这个页面由 [`dsh-client-ui-settings-discovery`](./ui-settings-discovery/README.md) 提供，探测能力与 models.dev 目录数据来自 [`dsh-llm-discovery`](./llm-discovery/README.md)。不装 UI 插件时，模型仍然可以通过动态路由或配置文件加进来，只是没有这个界面。*
+
+## 三个包
+
+| 包 | 提供什么 | 依赖 |
 |---|---|---|
-| [`dsh-llm-discovery`](./llm-discovery/README.md) | 在 Web 设置页里探测端点，并按需采纳单个模型 | 先查看模型，再选择性添加 Provider |
-| [`dsh-client-ui-settings-discovery`](./ui-settings-discovery/README.md) | 提供「模型发现」设置页面，以及模型页提供方卡片点开「编辑」后的「模型与选项」弹窗 | 使用 Web profile 配置模型 |
-| [`dsh-llm-dynamic-provider`](./llm-dynamic-provider/README.md) | 启动时自动探测并注册整个模型目录 | 模型经常变化的中转站、聚合网关或本地服务 |
+| [`dsh-llm-discovery`](./llm-discovery/README.md) | 探测引擎、models.dev 目录服务 | 另外两个的前置 |
+| [`dsh-client-ui-settings-discovery`](./ui-settings-discovery/README.md) | 「模型发现」设置页与「模型与选项」弹窗 | 需要 discovery；仅 Web profile |
+| [`dsh-llm-dynamic-provider`](./llm-dynamic-provider/README.md) | 启动时自动探测并注册整份模型目录 | 需要 discovery |
 
-`dsh-llm-discovery` 同时是这三个插件共用的工具包：探测引擎、models.dev 目录服务与共享词表都在它里面，另外两个插件依赖它。
-
-常用组合（`dsh-llm-discovery` 提供目录服务，另外两个都依赖它，所以任何组合都要先装它）：
-
-- **在页面中探测并手动采纳模型：** `dsh-llm-discovery` + `dsh-client-ui-settings-discovery`。
-- **让一个端点的模型目录自动保持更新：** `dsh-llm-discovery` + `dsh-llm-dynamic-provider`。
-- **在页面中管理动态路由：** 上面两个再加 `dsh-client-ui-settings-discovery`。
-- **三样都要：** 三个都装。
+`dsh-llm-discovery` 必须作为 **profile 的直接依赖**安装：另外两个插件只会把它作为传递依赖拉进 `node_modules`，那样它的 bundle 层不会挂上，两个插件的宿主半边就不会激活。
 
 ## 安装
 
-要求：已经安装 `dsh` 0.1.7-rc 或更新的宿主线，并已创建目标 profile。设置页面仅适用于 Web profile。
-
-插件的用户配置写在 profile patch（`cordis.patch.yml`）里该插件行的 `config`；页面上的编辑写回同一行。宿主仍在 0.1.5-rc 线上的话，升级插件前请先升级宿主，否则宿主版本不会被 peer 范围接受。
-
-按需要从 npmjs 安装插件；`dsh-llm-discovery` 是另外两个的依赖，先装它：
+要求：`dsh` 0.1.7-rc 或 0.2.0-rc 宿主线，并已创建目标 profile；设置页面仅适用于 Web profile。宿主仍在 0.1.5-rc 或更早时，先升级宿主，否则 peer 范围不接受这些插件。
 
 ```sh
-dsh plugin --profile web add dsh-llm-discovery
-dsh plugin --profile web add dsh-client-ui-settings-discovery
-dsh plugin --profile web add dsh-llm-dynamic-provider
+dsh plugin --profile web add dsh-llm-discovery dsh-client-ui-settings-discovery dsh-llm-dynamic-provider
+dsh --profile web --dump-config   # 输出里应出现 llm-discovery、ui-settings-discovery、llm-dynamic-provider 三行
 ```
 
-`dsh plugin` 会把 npm 包加入目标 profile，并在该包声明了 `dsh.bundle` 时自动把它加进 profile 的 bundle 层列表；这三个插件都声明了。它只对账 profile 的直接依赖，所以装另外两个插件时不会连带把 `dsh-llm-discovery` 加进 bundle 层，需要单独装一次。
+启动 Web profile，打开「设置」→「模型发现」即可。只用其中一部分时，任何组合都先装 `dsh-llm-discovery`：
 
-确认插件已经进入配置：
+- 只在页面里探测并手动采纳：`dsh-llm-discovery` + `dsh-client-ui-settings-discovery`
+- 让端点的模型目录自动保持更新：`dsh-llm-discovery` + `dsh-llm-dynamic-provider`
+- 三个都装：上面的命令
 
-```sh
-dsh --profile web --dump-config
-```
+## 细节看各包 README
 
-## 快速开始
+每种端点怎么填、协议怎么选、字段与凭证写在哪、出错先看哪里，都在各包自己的 README 里：
 
-### 在页面中发现模型
-
-1. 安装 `dsh-llm-discovery` 和 `dsh-client-ui-settings-discovery`。
-2. 启动 Web profile。
-3. 打开「设置」→「模型发现」。
-4. 选择 Ollama、LM Studio 或 llama.cpp 预设，或者填写自定义端点。
-5. 选择协议并填写 API 密钥；本地无认证端点可以留空。
-6. 点击「探测」，确认返回的模型名称、上下文窗口和最大输出。
-7. 目录没认出来的行（例如 `deepseek-v4-flash-max` 这种变体 id）点它「名称」旁的「匹配目录」，指定它对应 models.dev 的哪一条；选定后名称、容量、模态与思考档位都按该条目补全，采纳时一并写入。
-8. 选择模型并点击「采纳为 Provider」。表格里的「模态」列来自 models.dev，采纳时会把每个模型接受图片输入的声明（`input`）写进该模型条目，视觉模型之后才能接收图片或使用 `read_image`。
-9. 到「模型」设置页检查并使用新 Provider。
-
-详见 [`dsh-client-ui-settings-discovery`](./ui-settings-discovery/README.md)。
-
-### 自动管理一个端点的全部模型
-
-安装 `dsh-llm-dynamic-provider`，然后在 profile patch（`cordis.patch.yml`）里那一行的 `config.routes` 声明路由。插件在每次启动时都会重新探测这些路由，改动路由后也会重新探测，不需要重启。探测成功后，该路由会出现在模型选择器中。
-
-配置字段与凭证说明见 [`dsh-llm-dynamic-provider`](./llm-dynamic-provider/README.md)。
-
-## 支持的端点
-
-| 类型 | 推荐协议 | baseURL 示例 |
-|---|---|---|
-| Ollama | `openai-completions` | `http://127.0.0.1:11434/v1` |
-| LM Studio | `openai-completions` | `http://127.0.0.1:1234/v1` |
-| llama.cpp | `openai-completions` | `http://127.0.0.1:8080` |
-| OpenAI 兼容网关 / LiteLLM | `openai-completions` 或 `openai-responses` | 供应方提供的 `/v1` 地址 |
-| Anthropic | `anthropic-messages` | 供应方提供的 Anthropic API 地址 |
-| Google Gemini | `google-generative-ai` | `https://generativelanguage.googleapis.com/v1beta` |
-
-`baseURL` 指的是端点接受请求的 API 根地址，插件会在它后面自动补 `/models` 等路径。所以照抄上表的写法即可，其中 Ollama 必须带上 `/v1`。
+- [`dsh-llm-discovery`](./llm-discovery/README.md)：探测引擎、目录服务与 `config`
+- [`dsh-client-ui-settings-discovery`](./ui-settings-discovery/README.md)：页面上的每一步操作、目录匹配与模型编辑
+- [`dsh-llm-dynamic-provider`](./llm-dynamic-provider/README.md)：路由字段、启动与失败行为、手动刷新
 
 ## 开发
 
 包内结构与扩展点见 [`llm-discovery/DEVELOPMENT.md`](./llm-discovery/DEVELOPMENT.md)；依赖升级后的兼容性检查（`pnpm run check`）、pi-ai 对齐与发布流程见 [`scripts/compat/README.md`](./scripts/compat/README.md)。
 
-## 常见问题
-
-- **401/403：**检查 API 密钥，以及协议是否与端点匹配。
-- **探测为空：**确认端点提供模型列表接口，并且当前凭证有读取权限。
-- **Ollama 能探测但无法对话：**Provider 的 baseURL 必须包含 `/v1`。
-- **Gemini 探测失败：**使用包含 `/v1beta` 的原生 Gemini baseURL，不要使用 OpenAI 兼容地址。
-- **新 Provider 没有出现在选择器中：**先查看启动日志中的探测错误，再确认插件是否已出现在 `--dump-config` 输出中。
+版本与宿主线兼容记录见 [CHANGELOG.md](./CHANGELOG.md)。三个包以 MIT 许可发布。
