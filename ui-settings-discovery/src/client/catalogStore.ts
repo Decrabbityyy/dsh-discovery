@@ -3,9 +3,9 @@
  */
 
 import { useEffect, useState } from 'react'
-import { UI_CATALOG_PATH } from 'dsh-llm-discovery/vocabulary'
-import { catalogIndexOf, mergeCatalogEnvelopes } from './discovery.ts'
+import { catalogIndexOf, mergeCatalogEnvelopes, UI_CATALOG_PATH } from './discovery.ts'
 import type { CatalogIndex, CatalogTables } from './discovery.ts'
+import { postJson } from './api.ts'
 
 const EMPTY: CatalogTables = { catalog: {}, modalities: {}, facts: {} }
 
@@ -20,10 +20,9 @@ let pending: Promise<CatalogSnapshot> | undefined
 /** 抓一次目录并建索引；同一页面会话内共用同一份。 */
 export function loadCatalog(): Promise<CatalogSnapshot> {
   if (snapshot !== undefined) return Promise.resolve(snapshot)
-  pending ??= fetch(UI_CATALOG_PATH)
-    .then(async (response) => {
-      if (!response.ok) throw new Error(`HTTP ${response.status}`)
-      const envelope = mergeCatalogEnvelopes([await response.json() as unknown])
+  pending ??= postJson<unknown>(UI_CATALOG_PATH)
+    .then((body) => {
+      const envelope = mergeCatalogEnvelopes([body])
       const tables: CatalogTables = {
         catalog: envelope.catalog,
         modalities: envelope.modalities,

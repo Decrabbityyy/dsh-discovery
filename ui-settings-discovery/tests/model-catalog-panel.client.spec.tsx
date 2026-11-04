@@ -3,12 +3,11 @@
 
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { Mock } from 'vitest'
 import type { ConfigForm, ConfigFormSnapshot } from '@deepseek-ai/dsh-client-ui-settings/client'
-import { UI_CATALOG_STATUS_PATH } from 'dsh-llm-discovery/vocabulary'
+import { DYNAMIC_PROBE_PATH, UI_CATALOG_STATUS_PATH } from 'dsh-llm-discovery/vocabulary'
 import { ModelCatalogPanel } from '../src/client/ModelCatalogPanel.tsx'
-import { DYNAMIC_PROBE_PATH } from '../src/client/discovery.ts'
 import type { DiscoverySettingsSection } from '../src/client/discovery.ts'
+import { stubEndpoints } from './support/endpoints.ts'
 
 afterEach(cleanup)
 afterEach(() => {
@@ -17,22 +16,14 @@ afterEach(() => {
 
 const CATALOG = { entries: 1891, refreshedAt: 1_789_900_000_000, source: 'models.dev' as const }
 
-/** 按 URL 回放两个端点。 */
-function scripted(reply: (url: string, init?: RequestInit) => { status?: number; body?: unknown }): Mock {
-  const fetchMock = vi.fn((url: string, init?: RequestInit) => {
-    const { status = 200, body = {} } = reply(url, init)
-    return Promise.resolve({ ok: status >= 200 && status < 300, status, json: () => Promise.resolve(body) })
-  })
-  vi.stubGlobal('fetch', fetchMock)
-  return fetchMock
-}
+/** 这次请求是不是一次手动刷新。 */
+const refreshed = (payload: unknown): boolean => (payload as { refresh?: unknown } | undefined)?.refresh === true
 
-/** 默认：目录状态来自 catalog，声明路由来自 probe。 */
-function both(status: { catalog?: unknown; routes?: unknown } = {}): Mock {
-  return scripted((url) => {
-    if (url === UI_CATALOG_STATUS_PATH) return { body: status.catalog ?? CATALOG }
-    if (url === DYNAMIC_PROBE_PATH) return { body: status.routes ?? { routes: 2 } }
-    return { status: 404 }
+/** 默认：目录状态来自 catalog 端点，声明路由来自 probe 端点。 */
+function both(status: { catalog?: unknown; routes?: unknown } = {}): ReturnType<typeof stubEndpoints> {
+  return stubEndpoints({
+    [UI_CATALOG_STATUS_PATH]: () => ({ body: status.catalog ?? CATALOG }),
+    [DYNAMIC_PROBE_PATH]: () => ({ body: status.routes ?? { routes: 2 } }),
   })
 }
 
@@ -58,18 +49,19 @@ describe('model catalog block', () => {
   })
 
   it('refreshes both sources and reports every route it probed', async () => {
-    scripted((url, init) => {
-      if (init?.method !== 'POST') return { body: url === UI_CATALOG_STATUS_PATH ? CATALOG : { routes: 2 } }
-      if (url === UI_CATALOG_STATUS_PATH) return { body: CATALOG }
-      return {
-        body: {
-          routes: 2,
-          probes: [
-            { route: 'upstream', models: 12 },
-            { route: 'broken', error: 'connect ECONNREFUSED' },
-          ],
-        },
-      }
+    stubEndpoints({
+      [UI_CATALOG_STATUS_PATH]: () => ({ body: CATALOG }),
+      [DYNAMIC_PROBE_PATH]: (payload) => ({
+        body: refreshed(payload)
+          ? {
+              routes: 2,
+              probes: [
+                { route: 'upstream', models: 12 },
+                { route: 'broken', error: 'connect ECONNREFUSED' },
+              ],
+            }
+          : { routes: 2 },
+      }),
     })
     render(<ModelCatalogPanel />)
     await waitFor(() => { expect(screen.getByText(/1891 条/)).toBeDefined() })
@@ -81,31 +73,38 @@ describe('model catalog block', () => {
   })
 
   it('keeps the catalog row when the dynamic plugin is not composed here', async () => {
-    scripted((url) => (url === UI_CATALOG_STATUS_PATH ? { body: CATALOG } : { status: 404 }))
+    stubEndpoints({ [UI_CATALOG_STATUS_PATH]: () => ({ body: CATALOG }) })
     render(<ModelCatalogPanel />)
     await waitFor(() => { expect(screen.getByText('未安装 dsh-llm-dynamic-provider')).toBeDefined() })
     expect(screen.getByText(/1891 条/)).toBeDefined()
   })
 
+  it('names both endpoints it cannot reach', async () => {
+    stubEndpoints({})
+    render(<ModelCatalogPanel />)
+    await waitFor(() => { expect(screen.getByText('目录端点不可用')).toBeDefined() })
+    expect(screen.getByText('未安装 dsh-llm-dynamic-provider')).toBeDefined()
+  })
+
   it('reports a refused catalog refresh without losing the status it had', async () => {
-    scripted((url, init) => {
-      if (init?.method === 'POST' && url === UI_CATALOG_STATUS_PATH) return { status: 405 }
-      return { body: url === UI_CATALOG_STATUS_PATH ? CATALOG : { routes: 2 } }
+    stubEndpoints({
+      [UI_CATALOG_STATUS_PATH]: (payload) => (refreshed(payload)
+        ? { status: 500, body: { error: '目录刷新失败' } }
+        : { body: CATALOG }),
+      [DYNAMIC_PROBE_PATH]: () => ({ body: { routes: 2 } }),
     })
     render(<ModelCatalogPanel />)
     await waitFor(() => { expect(screen.getByText(/1891 条/)).toBeDefined() })
 
     fireEvent.click(refreshButton())
-    await waitFor(() => { expect(screen.getByText('HTTP 405')).toBeDefined() })
+    await waitFor(() => { expect(screen.getByText('目录刷新失败')).toBeDefined() })
     expect(screen.getByText(/1891 条/)).toBeDefined()
   })
 
   it('reports a failed catalog load and no declared routes', async () => {
-    scripted((url, init) => {
-      if (url === DYNAMIC_PROBE_PATH) {
-        return { body: init?.method === 'POST' ? { routes: 0, probes: [] } : { routes: 0 } }
-      }
-      return { body: { entries: 0, refreshedAt: null, error: 'offline' } }
+    stubEndpoints({
+      [UI_CATALOG_STATUS_PATH]: () => ({ body: { entries: 0, refreshedAt: null, error: 'offline' } }),
+      [DYNAMIC_PROBE_PATH]: (payload) => ({ body: refreshed(payload) ? { routes: 0, probes: [] } : { routes: 0 } }),
     })
     render(<ModelCatalogPanel />)
     await waitFor(() => { expect(screen.getByText(/上次读取目录失败：offline/)).toBeDefined() })
@@ -119,17 +118,18 @@ describe('model catalog block', () => {
     vi.useFakeTimers()
     try {
       let entries = 10
-      const fetchMock = scripted((url) => (url === UI_CATALOG_STATUS_PATH
-        ? {
-            body: {
-              entries,
-              refreshedAt: Date.now(),
-              source: 'storage',
-              refreshIntervalMs: 60_000,
-              nextRefreshAt: Date.now() + 60_000,
-            },
-          }
-        : { body: { routes: 1 } }))
+      const fetchMock = stubEndpoints({
+        [UI_CATALOG_STATUS_PATH]: () => ({
+          body: {
+            entries,
+            refreshedAt: Date.now(),
+            source: 'storage',
+            refreshIntervalMs: 60_000,
+            nextRefreshAt: Date.now() + 60_000,
+          },
+        }),
+        [DYNAMIC_PROBE_PATH]: () => ({ body: { routes: 1 } }),
+      })
       render(<ModelCatalogPanel />)
       await act(async () => { await Promise.resolve() })
       expect(screen.getByText(/10 条/)).toBeDefined()
@@ -167,9 +167,12 @@ describe('model catalog block', () => {
   it('stops asking once the page is gone', async () => {
     vi.useFakeTimers()
     try {
-      const fetchMock = scripted((url) => (url === UI_CATALOG_STATUS_PATH
-        ? { body: { entries: 10, refreshedAt: Date.now(), source: 'storage', nextRefreshAt: Date.now() + 60_000 } }
-        : { body: { routes: 1 } }))
+      const fetchMock = stubEndpoints({
+        [UI_CATALOG_STATUS_PATH]: () => ({
+          body: { entries: 10, refreshedAt: Date.now(), source: 'storage', nextRefreshAt: Date.now() + 60_000 },
+        }),
+        [DYNAMIC_PROBE_PATH]: () => ({ body: { routes: 1 } }),
+      })
       const { unmount } = render(<ModelCatalogPanel />)
       await act(async () => { await Promise.resolve() })
       expect(fetchMock.mock.calls).toHaveLength(2)

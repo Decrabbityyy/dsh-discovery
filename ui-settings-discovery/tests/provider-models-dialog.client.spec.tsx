@@ -8,8 +8,10 @@ import type { ReactNode } from 'react'
 import type { LlmDiscoveredModel } from '@deepseek-ai/dsh-api-remotes/client'
 import type { ProviderDirectoryEntry } from '@deepseek-ai/dsh-client-ui-settings-models/client'
 import { ProviderModelsCard } from '../src/client/ProviderModelsDialog.tsx'
+import { UI_CATALOG_PATH } from '../src/client/discovery.ts'
 import type { DiscoveryApi, DiscoveryResponse } from '../src/client/discovery.ts'
 import { resetCatalogCache } from '../src/client/catalogStore.ts'
+import { stubEndpoints } from './support/endpoints.ts'
 
 afterEach(cleanup)
 afterEach(() => {
@@ -69,7 +71,7 @@ function scripted(options: {
   api: DiscoveryApi
   discover: Mock
   mutate: Mock
-  fetchMock: Mock
+  fetchMock: ReturnType<typeof stubEndpoints>
 } {
   const discover = vi.fn(() => Promise.resolve(ok(options.discovered ?? []))) as Mock
   const mutate = (options.mutate ?? vi.fn(() => Promise.resolve(ok({})))) as Mock
@@ -86,12 +88,9 @@ function scripted(options: {
     settings: { describe, mutate },
     credentials: { set: vi.fn(() => Promise.resolve(ok({}))) },
   } as unknown as DiscoveryApi
-  const fetchMock = vi.fn(() => Promise.resolve({
-    ok: true,
-    status: 200,
-    json: () => Promise.resolve(options.envelope ?? ENVELOPE),
-  }))
-  vi.stubGlobal('fetch', fetchMock)
+  const fetchMock = stubEndpoints({
+    [UI_CATALOG_PATH]: () => ({ body: options.envelope ?? ENVELOPE }),
+  })
   return { api, discover, mutate, fetchMock }
 }
 

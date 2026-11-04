@@ -5,32 +5,31 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { Mock } from 'vitest'
 import type { DiscoveryApi, DiscoveryResponse } from '../src/client/discovery.ts'
+import { DYNAMIC_ROUTES_PATH } from '../src/client/discovery.ts'
 import { DiscoverySection } from '../src/client/DiscoverySection.tsx'
+import { stubEndpoints } from './support/endpoints.ts'
 
 afterEach(() => {
   cleanup()
   vi.unstubAllGlobals()
 })
 
-/** Stub the plugin's routes endpoint with an in-memory store; returns the store and the recorded writes. */
-function stubRoutesEndpoint(initial: Record<string, unknown> = {}): { store: Record<string, unknown>; writes: { op: string; routeId: string; route?: unknown }[] } {
+/** Stub the plugin's `routes` endpoint with an in-memory store; returns the recorded writes. */
+function stubRoutesEndpoint(initial: Record<string, unknown> = {}): { writes: Record<string, unknown>[] } {
   const store: Record<string, unknown> = { ...initial }
-  const writes: { op: string; routeId: string; route?: unknown }[] = []
-  vi.stubGlobal('fetch', vi.fn(async (input: unknown, init?: { method?: string; body?: string }) => {
-    const url = typeof input === 'string' ? input : (input as { url: string }).url
-    if (!url.includes('/llm-dynamic-provider/routes')) {
-      return { ok: false, status: 404, json: () => Promise.resolve({}) } as Response
-    }
-    if ((init?.method ?? 'GET') === 'GET') {
-      return { ok: true, status: 200, json: () => Promise.resolve({ routes: { ...store } }) } as Response
-    }
-    const body = JSON.parse(init?.body ?? '{}') as { op: 'set' | 'unset'; routeId: string; route?: unknown }
-    writes.push(body)
-    if (body.op === 'set') store[body.routeId] = body.route
-    else delete store[body.routeId]
-    return { ok: true, status: 200, json: () => Promise.resolve({ routes: { ...store } }) } as Response
-  }))
-  return { store, writes }
+  const writes: Record<string, unknown>[] = []
+  stubEndpoints({
+    [DYNAMIC_ROUTES_PATH]: (payload) => {
+      const request = payload as { op: 'read' | 'set' | 'unset'; routeId?: string; route?: unknown }
+      if (request.op !== 'read') {
+        writes.push(request as unknown as Record<string, unknown>)
+        if (request.op === 'set') store[String(request.routeId)] = request.route
+        else delete store[String(request.routeId)]
+      }
+      return { body: { routes: { ...store } } }
+    },
+  })
+  return { writes }
 }
 
 function ok(value: unknown): DiscoveryResponse<unknown> {

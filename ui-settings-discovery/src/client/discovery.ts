@@ -1,15 +1,15 @@
 import type { LlmDiscoveredModel, LlmModelDiscoveryRequest, RpcResponse } from '@deepseek-ai/dsh-api-remotes/client'
 import {
-  catalogKeyCandidates, catalogKeyIndexOf, CREDENTIAL_REF_PATTERN, DISCOVERY_NS, DYNAMIC_NS, DYNAMIC_PROBE_PATH, DYNAMIC_ROUTES_PATH,
-  mergeCatalogEnvelopes, PI_AI_NS, ROUTE_PATTERN, resolveCatalogKey, UI_CATALOG_PATH, UI_CATALOG_STATUS_PATH,
-  deriveKeyRef, messageOf,
+  catalogKeyCandidates, catalogKeyIndexOf, CREDENTIAL_REF_PATTERN, DISCOVERY_MODELS_PATH, DISCOVERY_NS, DYNAMIC_NS,
+  DYNAMIC_PROBE_PATH, DYNAMIC_ROUTES_PATH, mergeCatalogEnvelopes, PI_AI_NS, ROUTE_PATTERN, resolveCatalogKey,
+  UI_CATALOG_PATH, UI_CATALOG_STATUS_PATH, deriveKeyRef, messageOf,
 } from 'dsh-llm-discovery/vocabulary'
-import type { CatalogEnvelope, CatalogKeyIndex } from 'dsh-llm-discovery/vocabulary'
+import type { CatalogEnvelope, CatalogKeyIndex, EndpointReasoning, ModelModality } from 'dsh-llm-discovery/vocabulary'
 import { reasoningEffortsOf } from './presets.ts'
 
 export {
-  catalogKeyCandidates, CREDENTIAL_REF_PATTERN, DISCOVERY_NS, DYNAMIC_NS, DYNAMIC_PROBE_PATH, DYNAMIC_ROUTES_PATH, mergeCatalogEnvelopes,
-  PI_AI_NS, ROUTE_PATTERN, UI_CATALOG_PATH, UI_CATALOG_STATUS_PATH, deriveKeyRef, messageOf,
+  catalogKeyCandidates, CREDENTIAL_REF_PATTERN, DISCOVERY_MODELS_PATH, DISCOVERY_NS, DYNAMIC_NS, DYNAMIC_PROBE_PATH,
+  DYNAMIC_ROUTES_PATH, mergeCatalogEnvelopes, PI_AI_NS, ROUTE_PATTERN, UI_CATALOG_PATH, UI_CATALOG_STATUS_PATH, deriveKeyRef, messageOf,
 }
 export type { CatalogEnvelope }
 export type { DiscoverySettingsSection } from 'dsh-llm-discovery/vocabulary'
@@ -161,6 +161,8 @@ export interface ProfileModel {
   readonly maxTokens?: number
   /** Inputs the profile declares; kept when the catalog claims nothing. */
   readonly input?: readonly string[]
+  /** 端点自报的输入模态（`text`/`image`）：探测行带它，从 profile 读回来的行不带。 */
+  readonly inputModalities?: readonly ModelModality[]
   /** Levels the profile declares; kept when none are picked. */
   readonly reasoningEfforts?: Readonly<Record<string, string | null>>
 }
@@ -245,7 +247,10 @@ export function modelDeclaration(
   const entry = match?.entry
   const pinned = match?.bound === true
   const reasoningEfforts = reasoningEffortsOf(levels) ?? row.reasoningEfforts
-  const input = declaredInput(entry) ?? row.input
+  // 端点自报的输入模态优先——它才是这个路由真正收不收图片；端点没报才按目录条目，
+  // 两边都没有时保留配置原值。
+  const endpointInput = imageCapableInput(row.inputModalities)
+  const input = endpointInput ?? declaredInput(entry) ?? row.input
   const name = pinned ? entry?.name ?? row.name : row.name ?? entry?.name
   const contextWindow = pinned ? entry?.contextWindow ?? row.contextWindow : row.contextWindow ?? entry?.contextWindow
   const maxTokens = pinned ? entry?.maxTokens ?? row.maxTokens : row.maxTokens ?? entry?.maxTokens
@@ -257,6 +262,35 @@ export function modelDeclaration(
     ...input === undefined ? {} : { input },
     ...reasoningEfforts === undefined ? {} : { reasoningEfforts },
   }
+}
+
+function imageCapableInput(modalities: readonly ModelModality[] | undefined): readonly ModelModality[] | undefined {
+  const kept = modalities?.filter(value => value === 'text' || value === 'image')
+  return kept === undefined || kept.length === 0 ? undefined : kept
+}
+
+/** 一条探测结果：宿主契约的字段，加上宿主透传时的端点档位。 */
+export type DiscoveredRow = LlmDiscoveredModel & EndpointReasoning
+
+/** 目录路由只写契约字段：已知模型的档位与模态继承安装目录，不往配置里塞。 */
+export function contractFieldsOf(row: DiscoveredRow): LlmDiscoveredModel {
+  return {
+    id: row.id,
+    ...row.name === undefined ? {} : { name: row.name },
+    ...row.contextWindow === undefined ? {} : { contextWindow: row.contextWindow },
+    ...row.maxTokens === undefined ? {} : { maxTokens: row.maxTokens },
+  }
+}
+
+/** 一行写入的档位：端点自报的优先，端点没报才用目录条目加已声明的。 */
+export function levelsToWrite(
+  endpointEfforts: Readonly<Record<string, string | null>> | undefined,
+  match: CatalogMatch | undefined,
+  declared: readonly string[] = [],
+): ReadonlySet<string> {
+  const endpoint = Object.keys(endpointEfforts ?? {})
+  if (endpoint.length > 0) return new Set([...endpoint, ...declared])
+  return new Set([...(match?.entry.levels ?? []), ...declared])
 }
 
 /** Exact Loader module names (`moduleName`, not the Cordis plugin name). */

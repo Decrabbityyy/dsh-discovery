@@ -8,9 +8,9 @@
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
-import { UI_CATALOG_STATUS_PATH } from 'dsh-llm-discovery/vocabulary'
-import { DYNAMIC_PROBE_PATH, messageOf } from './discovery.ts'
+import { DYNAMIC_PROBE_PATH, messageOf, UI_CATALOG_STATUS_PATH } from './discovery.ts'
 import type { CatalogStatus, DiscoverySettingsSection, RouteProbe, RouteStatus } from './discovery.ts'
+import { HttpError, postJson } from './api.ts'
 import styles from './styles.module.css'
 
 /** 刷新间隔那个设置字段。 */
@@ -39,12 +39,14 @@ function sourceLabel(source: CatalogStatus['source']): string {
   return '未知'
 }
 
-/** 读一个 JSON 端点；404 说明这个组合里没有那个插件。 */
-async function readJson(path: string, missing: string): Promise<unknown> {
-  const response = await fetch(path)
-  if (response.status === 404) throw new Error(missing)
-  if (!response.ok) throw new Error(`HTTP ${response.status}`)
-  return await response.json() as unknown
+/** POST 一个端点；404 说明这个组合里没有那个插件。 */
+async function readEndpoint<T>(path: string, missing: string, payload?: unknown): Promise<T> {
+  try {
+    return await postJson<T>(path, payload)
+  } catch (error) {
+    if (error instanceof HttpError && error.status === 404) throw new Error(missing)
+    throw error
+  }
 }
 
 /** 「模型发现」页里的目录状态区块；没注入设置表单时只是少掉刷新间隔那一栏。 */
@@ -62,20 +64,20 @@ export function ModelCatalogPanel(props: ModelCatalogPanelProps = {}): ReactNode
   /** 读一次两个来源；首次挂载、定时到点与改完设置共用，成功时把上一次的错误清掉。 */
   const read = async (stopped: () => boolean): Promise<CatalogStatus | undefined> => {
     const [catalog, dynamic] = await Promise.allSettled([
-      readJson(UI_CATALOG_STATUS_PATH, '目录端点不可用'),
-      readJson(DYNAMIC_PROBE_PATH, '未安装 dsh-llm-dynamic-provider'),
+      readEndpoint<CatalogStatus>(UI_CATALOG_STATUS_PATH, '目录端点不可用'),
+      readEndpoint<RouteStatus>(DYNAMIC_PROBE_PATH, '未安装 dsh-llm-dynamic-provider'),
     ])
     if (stopped()) return undefined
     let fresh: CatalogStatus | undefined
     if (catalog.status === 'fulfilled') {
-      fresh = catalog.value as CatalogStatus
+      fresh = catalog.value
       setFacts(fresh)
       setCatalogError(undefined)
     } else {
       setCatalogError(messageOf(catalog.reason))
     }
     if (dynamic.status === 'fulfilled') {
-      setRoutes(dynamic.value as RouteStatus)
+      setRoutes(dynamic.value)
       setRouteError(undefined)
     } else {
       setRouteError(messageOf(dynamic.reason))
@@ -109,15 +111,8 @@ export function ModelCatalogPanel(props: ModelCatalogPanelProps = {}): ReactNode
     setRouteError(undefined)
     setProbes(undefined)
     const [catalog, dynamic] = await Promise.allSettled([
-      fetch(UI_CATALOG_STATUS_PATH, { method: 'POST' }).then(async (response) => {
-        if (!response.ok) throw new Error(`HTTP ${response.status}`)
-        return await response.json() as CatalogStatus
-      }),
-      fetch(DYNAMIC_PROBE_PATH, { method: 'POST' }).then(async (response) => {
-        if (response.status === 404) throw new Error('未安装 dsh-llm-dynamic-provider')
-        if (!response.ok) throw new Error(`HTTP ${response.status}`)
-        return await response.json() as RouteStatus
-      }),
+      readEndpoint<CatalogStatus>(UI_CATALOG_STATUS_PATH, '目录端点不可用', { refresh: true }),
+      readEndpoint<RouteStatus>(DYNAMIC_PROBE_PATH, '未安装 dsh-llm-dynamic-provider', { refresh: true }),
     ])
     if (catalog.status === 'fulfilled') setFacts(catalog.value)
     else setCatalogError(messageOf(catalog.reason))

@@ -3,9 +3,9 @@
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import clsx from 'clsx'
-import { CREDENTIAL_REF_PATTERN, deriveKeyRef, messageOf, ROUTE_PATTERN } from './discovery.ts'
+import { CREDENTIAL_REF_PATTERN, deriveKeyRef, DYNAMIC_ROUTES_PATH, messageOf, ROUTE_PATTERN } from './discovery.ts'
 import type { DiscoveryApi, DynamicRoute } from './discovery.ts'
-import { DYNAMIC_ROUTES_PATH } from './discovery.ts'
+import { postJson } from './api.ts'
 import styles from './styles.module.css'
 
 const DYNAMIC_PROTOCOLS = ['openai-completions', 'openai-responses', 'anthropic-messages', 'google-generative-ai'] as const
@@ -29,15 +29,10 @@ export function DynamicRoutes({ api }: { api: DiscoveryApi }): ReactNode {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | undefined>(undefined)
 
-  /** Re-read the routes, bypassing the settings RPC the host exposes only once a route exists. */
+  /** Re-read the routes from the plugin's endpoint (session-authenticated by the host). */
   const reload = async (): Promise<void> => {
     try {
-      const response = await fetch(DYNAMIC_ROUTES_PATH)
-      if (!response.ok) {
-        setLoadError(`读取动态路由失败:HTTP ${response.status}`)
-        return
-      }
-      const body = await response.json() as { routes?: Record<string, DynamicRoute> }
+      const body = await postJson<{ routes?: Record<string, DynamicRoute> }>(DYNAMIC_ROUTES_PATH, { op: 'read' })
       setRoutes(body.routes ?? {})
       setLoadError(undefined)
     } catch (cause) {
@@ -50,16 +45,13 @@ export function DynamicRoutes({ api }: { api: DiscoveryApi }): ReactNode {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- one read on mount; writes re-read.
   }, [])
 
-  /** Write one route set/unset through the same endpoint, then re-read. */
+  /** Write one route set/unset through the same endpoint, then take the table it answers with. */
   const write = async (op: 'set' | 'unset', routeId: string, route?: DynamicRoute): Promise<string | undefined> => {
     try {
-      const response = await fetch(DYNAMIC_ROUTES_PATH, {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ op, routeId, ...route === undefined ? {} : { route } }),
-      })
-      const body = await response.json() as { routes?: Record<string, DynamicRoute>; error?: string }
-      if (!response.ok) return body.error ?? `HTTP ${response.status}`
+      const body = await postJson<{ routes?: Record<string, DynamicRoute> }>(
+        DYNAMIC_ROUTES_PATH,
+        { op, routeId, ...route === undefined ? {} : { route } },
+      )
       setRoutes(body.routes ?? {})
       setLoadError(undefined)
       return undefined
