@@ -3,17 +3,28 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Mock } from 'vitest'
-import type { LlmDiscoveredModel } from '@deepseek-ai/dsh-api-remotes/client'
-import { UI_CATALOG_PATH, UI_CATALOG_STATUS_PATH, DYNAMIC_PROBE_PATH } from '../src/client/discovery.ts'
-import type { DiscoveryApi, DiscoveryResponse } from '../src/client/discovery.ts'
+import type { DiscoveredRow, DiscoveryApi, DiscoveryResponse } from '../src/client/discovery.ts'
+import { DISCOVERY_MODELS_PATH, DYNAMIC_PROBE_PATH, UI_CATALOG_PATH, UI_CATALOG_STATUS_PATH } from '../src/client/discovery.ts'
 import { DiscoverySection } from '../src/client/DiscoverySection.tsx'
 import { resetCatalogCache } from '../src/client/catalogStore.ts'
 import { CUSTOM_PRESET } from '../src/client/presets.ts'
+import { stubEndpoints } from './support/endpoints.ts'
+import type { EndpointReply } from './support/endpoints.ts'
 
 afterEach(cleanup)
 
-/** Stub the section's own catalog endpoint with a levels table and the optional modality/capacity tables beside it; the embedded 模型目录 block's two
- * endpoints answer their own shapes so the page under test renders like the real one. */
+/** One full-metadata row and one bare row, so every table cell has a sample. */
+const SAMPLES: DiscoveredRow[] = [
+  { id: 'qwen2.5:7b', name: 'Qwen 2.5 7B', contextWindow: 32768, maxTokens: 4096 },
+  { id: 'llama3.2:1b' },
+]
+
+/** 每次探测的载荷：断言走的是鉴权路由与载荷形状。 */
+const probePayloads: unknown[] = []
+/** 探测这一路的应答；用例改它来演成功、报错或挂起。 */
+let probeAnswer: () => EndpointReply | Promise<EndpointReply> = () => ({ body: { models: SAMPLES } })
+
+/** 页面用到的四条路由都答得像真的：目录、目录状态、动态路由状态、探测。 */
 function stubCatalog(
   catalog: Record<string, readonly string[]>,
   extra: {
@@ -21,15 +32,20 @@ function stubCatalog(
     facts?: Record<string, { readonly name?: string; readonly contextWindow?: number; readonly maxTokens?: number }>
   } = {},
 ): ReturnType<typeof vi.fn> {
-  const fetchMock = vi.fn((input: unknown) => Promise.resolve(
-    String(input) === UI_CATALOG_STATUS_PATH
-      ? { ok: true, status: 200, json: () => Promise.resolve({ entries: 0, refreshedAt: null, source: 'storage' }) }
-      : String(input) === DYNAMIC_PROBE_PATH
-        ? { ok: true, status: 200, json: () => Promise.resolve({ routes: 0 }) }
-        : { ok: true, status: 200, json: () => Promise.resolve({ catalog, ...extra }) },
-  ))
-  vi.stubGlobal('fetch', fetchMock)
-  return fetchMock
+  return stubCatalogValue({ catalog, ...extra })
+}
+
+/** 同上，但目录那条路由答什么由用例决定（比如一个不是信封的对象）。 */
+function stubCatalogValue(value: unknown): ReturnType<typeof vi.fn> {
+  return stubEndpoints({
+    [UI_CATALOG_PATH]: () => ({ body: value }),
+    [UI_CATALOG_STATUS_PATH]: () => ({ body: { entries: 0, refreshedAt: null, source: 'storage' } }),
+    [DYNAMIC_PROBE_PATH]: () => ({ body: { routes: 0 } }),
+    [DISCOVERY_MODELS_PATH]: (payload) => {
+      probePayloads.push(payload)
+      return probeAnswer()
+    },
+  })
 }
 
 afterEach(() => {
@@ -40,6 +56,8 @@ afterEach(() => {
 // jsdom network state; a spec that needs tables stubs its own.
 beforeEach(() => {
   resetCatalogCache()
+  probePayloads.length = 0
+  probeAnswer = () => ({ body: { models: SAMPLES } })
   stubCatalog({})
 })
 
@@ -50,16 +68,8 @@ function fail<T>(message: string, code: string): DiscoveryResponse<T> {
   return { ok: false, error: { code, message } } as DiscoveryResponse<T>
 }
 
-/** One full-metadata row and one bare row, so every table cell has a sample. */
-const SAMPLES: LlmDiscoveredModel[] = [
-  { id: 'qwen2.5:7b', name: 'Qwen 2.5 7B', contextWindow: 32768, maxTokens: 4096 },
-  { id: 'llama3.2:1b' },
-]
-
 /** Fixture options: `unknown` keeps call-site mocks unconstrained; the defaults are the scripted happy path. */
 interface ScriptedFaceOptions {
-  models?: readonly LlmDiscoveredModel[]
-  discover?: unknown
   describe?: unknown
   mutate?: unknown
   set?: unknown
@@ -95,15 +105,9 @@ function scriptedFace(options: ScriptedFaceOptions = {}): {
   providers: Mock
   pluginInventory: Mock
 } {
-  const models = options.models ?? SAMPLES
-  // The inventory is the availability signal; discovery calls themselves only
-  // represent an actual user probe. The default composition has the ad-hoc
-  // discovery plugin active and the dynamic provider absent.
-  const discover = (
-    options.discover === undefined
-      ? vi.fn(() => Promise.resolve(ok(models)))
-      : options.discover
-  ) as Mock
+  // The inventory is the availability signal; a probe goes over the RPC channel,
+  // not through the host offer, so this mock only satisfies the wire face.
+  const discover = vi.fn(() => Promise.resolve(ok([]))) as Mock
   const describe = (
     options.describe === undefined
       ? vi.fn(() => Promise.resolve(ok({
@@ -146,11 +150,6 @@ const probeButton = (): HTMLButtonElement => screen.getByRole('button', { name: 
 const adoptButton = (): HTMLButtonElement =>
   screen.getByRole('button', { name: '采纳为 Provider' }) as HTMLButtonElement
 
-/** The discovery calls made by an actual user probe. Availability uses inventory. */
-function probeCalls(discover: Mock): unknown[][] {
-  return discover.mock.calls
-}
-
 /** Render the section and wait for the Host inventory to reveal the probe form. */
 async function renderLoaded(api: DiscoveryApi): Promise<void> {
   render(<DiscoverySection api={api} />)
@@ -187,19 +186,12 @@ describe('DiscoverySection rendering', () => {
     expect(probeButton().disabled).toBe(false)
   })
 
-  it('uses the inventory for availability and makes no discovery call on mount', async () => {
-    const fetchMock = vi.fn((_input: unknown) => Promise.resolve({
-      ok: true,
-      status: 200,
-      json: () => Promise.resolve({ catalog: {}, routes: {} }),
-    }))
-    vi.stubGlobal('fetch', fetchMock)
-    const { api, discover, pluginInventory } = scriptedFace({ dynamicLoaded: true })
+  it('uses the inventory for availability and probes nothing on mount', async () => {
+    const { api, pluginInventory } = scriptedFace({ dynamicLoaded: true })
     await renderLoaded(api)
     expect(pluginInventory).toHaveBeenCalledTimes(1)
-    expect(discover).not.toHaveBeenCalled()
+    expect(probePayloads).toHaveLength(0)
     await waitFor(() => { expect(screen.getByText('动态路由')).toBeDefined() })
-    expect(fetchMock.mock.calls.some(([url]) => url === UI_CATALOG_PATH)).toBe(true)
   })
 
   it('reads its own catalog once, with the dynamic plugin absent', async () => {
@@ -213,7 +205,7 @@ describe('DiscoverySection rendering', () => {
   it('carries the 模型目录 tab, with no interval field until a form is injected', async () => {
     const fetchMock = stubCatalog({})
     await renderLoaded(scriptedFace().api)
-    // 目录是页内的一页：切过去才挂上，那一页自己读那两个端点。
+    // 目录是页内的一页：切过去才挂上，那一页自己读那两条通道。
     fireEvent.click(await screen.findByRole('tab', { name: '模型目录' }))
     await waitFor(() => { expect(screen.getByText('声明路由')).toBeDefined() })
     expect(screen.getByRole('button', { name: '刷新目录与路由' })).toBeDefined()
@@ -231,8 +223,7 @@ describe('DiscoverySection rendering', () => {
   })
 
   it('contributes no table when the catalog body is not an envelope object', async () => {
-    const malformed = vi.fn(() => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve('nope') }))
-    vi.stubGlobal('fetch', malformed)
+    stubCatalogValue('nope')
     const { api } = scriptedFace()
     await renderLoaded(api)
     await probeWith()
@@ -347,22 +338,19 @@ describe('preset cards', () => {
 })
 
 describe('probe', () => {
-  it('asks the discovery namespace and renders the discovered metadata', async () => {
-    const { api, discover } = scriptedFace()
+  it('probes over the RPC channel and renders the discovered metadata', async () => {
+    const { api } = scriptedFace()
     await renderLoaded(api)
     fireEvent.change(screen.getByLabelText('端点地址'), { target: { value: ' http://127.0.0.1:11434 ' } })
     fireEvent.change(screen.getByLabelText('API 密钥（可选）'), { target: { value: ' sk-abc ' } })
     fireEvent.click(probeButton())
-    await waitFor(() => { expect(probeCalls(discover)).toHaveLength(1) })
+    await waitFor(() => { expect(probePayloads).toHaveLength(1) })
     // The key is trimmed and travels only inside the probe payload.
-    expect(probeCalls(discover)[0]).toEqual([
-      'llm-discovery',
-      {
-        baseURL: 'http://127.0.0.1:11434',
-        api: 'openai-completions',
-        apiKey: 'sk-abc',
-      },
-    ])
+    expect(probePayloads[0]).toEqual({
+      baseURL: 'http://127.0.0.1:11434',
+      api: 'openai-completions',
+      apiKey: 'sk-abc',
+    })
     const table = screen.getByRole('table')
     expect(within(table).getByText('qwen2.5:7b')).toBeDefined()
     expect(within(table).getByText('Qwen 2.5 7B')).toBeDefined()
@@ -376,6 +364,27 @@ describe('probe', () => {
     expect((screen.getByLabelText<HTMLInputElement>('选择 llama3.2:1b')).checked).toBe(true)
   })
 
+  it('renders the levels and image support the probe reply declares', async () => {
+    probeAnswer = () => ({
+      body: {
+        models: [{
+          id: 'cn:hy3',
+          contextWindow: 192_000,
+          maxTokens: 64_000,
+          reasoningEfforts: { low: 'low', high: 'high' },
+          inputModalities: ['text', 'image'],
+        }],
+      },
+    })
+    const { api } = scriptedFace()
+    await renderLoaded(api)
+    await probeWith('http://127.0.0.1:7863/v1')
+    const table = screen.getByRole('table')
+    expect(within(table).getByText('cn:hy3')).toBeDefined()
+    expect(within(table).getByText('low/high')).toBeDefined()
+    expect(within(table).getByText('文·图')).toBeDefined()
+  })
+
   it('marks each row with the modalities the catalog records, bare-name keyed', async () => {
     stubCatalog({}, {
       modalities: {
@@ -383,10 +392,11 @@ describe('probe', () => {
         'llama3.2:1b': { input: ['text'], output: ['text'] },
       },
     })
-    const { api } = scriptedFace({
+    probeAnswer = () => ({
       // A provider-prefixed id still resolves to the bare-name catalog entry.
-      models: [{ id: 'acme/qwen2.5:7b' }, { id: 'llama3.2:1b' }],
+      body: { models: [{ id: 'acme/qwen2.5:7b' }, { id: 'llama3.2:1b' }] },
     })
+    const { api } = scriptedFace()
     await renderLoaded(api)
     await probeWith()
     const table = screen.getByRole('table')
@@ -395,53 +405,49 @@ describe('probe', () => {
   })
 
   it('omits the key from the payload when the field is blank', async () => {
-    const { api, discover } = scriptedFace()
+    const { api } = scriptedFace()
     await renderLoaded(api)
     await probeWith()
-    expect(probeCalls(discover)[0]).toEqual([
-      'llm-discovery',
-      {
-        baseURL: 'http://127.0.0.1:11434',
-        api: 'openai-completions',
-      },
-    ])
+    expect(probePayloads[0]).toEqual({
+      baseURL: 'http://127.0.0.1:11434',
+      api: 'openai-completions',
+    })
   })
 
   it('rides the selected protocol in the payload', async () => {
-    const { api, discover } = scriptedFace()
+    const { api } = scriptedFace()
     await renderLoaded(api)
     fireEvent.change(screen.getByLabelText('协议'), { target: { value: 'anthropic-messages' } })
     await probeWith()
-    expect(probeCalls(discover)[0]).toEqual([
-      'llm-discovery',
-      {
-        baseURL: 'http://127.0.0.1:11434',
-        api: 'anthropic-messages',
-      },
-    ])
+    expect(probePayloads[0]).toEqual({
+      baseURL: 'http://127.0.0.1:11434',
+      api: 'anthropic-messages',
+    })
   })
 
-  it('shows a model-discovery-failed rejection verbatim', async () => {
-    const { api } = scriptedFace({
-      discover: vi.fn(() => Promise.resolve(fail('无法连接到 127.0.0.1:11434，请检查服务是否已启动', 'model-discovery-failed'))),
+  it('shows the reply’s failure message verbatim', async () => {
+    probeAnswer = () => ({
+      status: 422,
+      body: { error: '无法连接到 127.0.0.1:11434，请检查服务是否已启动' },
     })
+    const { api } = scriptedFace()
     await renderLoaded(api)
     await probeWith()
     expect(screen.getByText('无法连接到 127.0.0.1:11434，请检查服务是否已启动')).toBeDefined()
     expect(screen.queryByLabelText('路由 ID')).toBeNull()
   })
 
-  it('shows the transport failure text when the probe rejects', async () => {
-    const { api } = scriptedFace({
-      discover: vi.fn(() => Promise.reject(new Error('连接已断开'))),
-    })
+  it('shows the transport failure text when the channel rejects', async () => {
+    probeAnswer = () => { throw new Error('连接已断开') }
+    const { api } = scriptedFace()
     await renderLoaded(api)
     await probeWith()
     expect(screen.getByText('连接已断开')).toBeDefined()
   })
 
   it('renders an empty line and no adopt card when nothing is found', async () => {
-    const { api } = scriptedFace({ models: [] })
+    probeAnswer = () => ({ body: { models: [] } })
+    const { api } = scriptedFace()
     await renderLoaded(api)
     await probeWith()
     expect(screen.getByText('未发现任何模型')).toBeDefined()
@@ -533,25 +539,22 @@ describe('results filtering and bulk selection', () => {
     expect(screen.queryByText('qwen2.5:7b')).toBeNull()
 
     fireEvent.click(probeButton())
-    await waitFor(() => { expect(probeCalls(api.llm.discoverModels as Mock)).toHaveLength(2) })
+    await waitFor(() => { expect(probePayloads).toHaveLength(2) })
     expect((screen.getByLabelText<HTMLInputElement>('搜索模型')).value).toBe('')
     expect(within(screen.getByRole('table')).getByText('qwen2.5:7b')).toBeDefined()
   })
 })
   it('shows the busy label and freezes the form while a probe is in flight', async () => {
-    let resolveProbe!: (response: DiscoveryResponse<readonly LlmDiscoveredModel[]>) => void
-    const { api } = scriptedFace({
-      discover: vi.fn(() => new Promise<DiscoveryResponse<readonly LlmDiscoveredModel[]>>((resolve) => {
-        resolveProbe = resolve
-      })),
-    })
+    let resolveProbe!: (reply: EndpointReply) => void
+    probeAnswer = () => new Promise<EndpointReply>((resolve) => { resolveProbe = resolve })
+    const { api } = scriptedFace()
     await renderLoaded(api)
     fireEvent.change(screen.getByLabelText('端点地址'), { target: { value: 'http://127.0.0.1:11434' } })
     fireEvent.click(probeButton())
     expect(screen.getByText('探测中…')).toBeDefined()
     expect((screen.getByLabelText<HTMLInputElement>('端点地址')).disabled).toBe(true)
     expect((screen.getByLabelText<HTMLSelectElement>('协议')).disabled).toBe(true)
-    await act(async () => { resolveProbe(ok(SAMPLES)) })
+    await act(async () => { resolveProbe({ body: { models: SAMPLES } }) })
     expect(probeButton().disabled).toBe(false)
   })
 })
@@ -592,7 +595,7 @@ describe('adoption', () => {
 
     // A fresh probe clears the confirmation.
     fireEvent.click(probeButton())
-    await waitFor(() => { expect(probeCalls(api.llm.discoverModels as Mock)).toHaveLength(2) })
+    await waitFor(() => { expect(probePayloads).toHaveLength(2) })
     expect(screen.queryByText(/已采纳「/)).toBeNull()
   })
 
@@ -627,6 +630,47 @@ describe('adoption', () => {
             },
             { id: 'llama3.2:1b', reasoningEfforts: { high: 'high' } },
           ],
+        },
+      }],
+      3,
+    ])
+  })
+
+  it('writes the endpoint’s own levels and image support over the catalog entry it matched', async () => {
+    // 目录给的是通用猜测（六档全会）；应答里的端点声明更权威：只 low/high、只收文本。
+    stubCatalog({ 'cn:hy3': ['off', 'low', 'medium', 'high', 'xhigh', 'max'] })
+    probeAnswer = () => ({
+      body: {
+        models: [{
+          id: 'cn:hy3',
+          contextWindow: 192_000,
+          maxTokens: 64_000,
+          reasoningEfforts: { low: 'low', high: 'high' },
+          inputModalities: ['text'],
+        }],
+      },
+    })
+    const { api, mutate } = scriptedFace({ dynamicLoaded: true })
+    await renderLoaded(api)
+    await probeWith('http://127.0.0.1:7863/v1')
+    typeRoute('local-hy')
+    fireEvent.click(adoptButton())
+    await waitFor(() => { expect(mutate.mock.calls).toHaveLength(1) })
+    expect(mutate.mock.calls[0]).toEqual([
+      'llm-pi-ai',
+      [{
+        op: 'set',
+        path: ['providers', 'local-hy'],
+        value: {
+          api: 'openai-completions',
+          baseURL: 'http://127.0.0.1:7863/v1',
+          models: [{
+            id: 'cn:hy3',
+            contextWindow: 192_000,
+            maxTokens: 64_000,
+            input: ['text'],
+            reasoningEfforts: { low: 'low', high: 'high' },
+          }],
         },
       }],
       3,
@@ -674,7 +718,8 @@ describe('adoption', () => {
       modalities: { 'glm-5.2': { input: ['text', 'image'], output: ['text'] } },
       facts: { 'glm-5.2': { name: 'GLM-5.2', contextWindow: 200000, maxTokens: 128000 } },
     })
-    const { api, mutate } = scriptedFace({ models: [{ id: 'glm-5.2-fast-preview/cc' }] })
+    probeAnswer = () => ({ body: { models: [{ id: 'glm-5.2-fast-preview/cc' }] } })
+    const { api, mutate } = scriptedFace()
     await renderLoaded(api)
     await probeWith()
     // The id spells no recorded key, so the row cannot resolve on its own.
@@ -935,7 +980,8 @@ describe('adoption', () => {
         'glm-5.2-air': { name: 'GLM-5.2 Air', contextWindow: 128000, maxTokens: 64000 },
       },
     })
-    const { api } = scriptedFace({ models: [{ id: 'glm-5.2-fast-preview/cc' }] })
+    probeAnswer = () => ({ body: { models: [{ id: 'glm-5.2-fast-preview/cc' }] } })
+    const { api } = scriptedFace()
     await renderLoaded(api)
     await probeWith()
     const entryButton = (): HTMLButtonElement =>
@@ -960,7 +1006,8 @@ describe('adoption', () => {
     stubCatalog({ 'glm-5.2': ['high'] }, {
       facts: { 'glm-5.2': { name: 'GLM-5.2', contextWindow: 200000, maxTokens: 128000 } },
     })
-    const { api, mutate } = scriptedFace({ models: [{ id: 'glm-5.2-fast-preview/cc', name: '端点名', contextWindow: 4096 }] })
+    probeAnswer = () => ({ body: { models: [{ id: 'glm-5.2-fast-preview/cc', name: '端点名', contextWindow: 4096 }] } })
+    const { api, mutate } = scriptedFace()
     await renderLoaded(api)
     await probeWith()
     fireEvent.click(screen.getByRole('button', { name: 'glm-5.2-fast-preview/cc 的目录条目' }))

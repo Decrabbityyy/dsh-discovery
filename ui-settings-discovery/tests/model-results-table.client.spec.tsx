@@ -35,11 +35,13 @@ const MODELS: readonly LlmDiscoveredModel[] = [
 const noop = (): void => {}
 
 /** The table with the binding state its callers own. */
-function Harness({ bindings: initial = {}, tables = TABLES, models = MODELS, extraLevels }: {
+function Harness({ bindings: initial = {}, tables = TABLES, models = MODELS, extraLevels, endpointLevels, endpointInputs }: {
   readonly bindings?: Readonly<Record<string, string>>
   readonly tables?: Tables
   readonly models?: readonly LlmDiscoveredModel[]
   readonly extraLevels?: Readonly<Record<string, readonly string[]>>
+  readonly endpointLevels?: Readonly<Record<string, readonly string[]>>
+  readonly endpointInputs?: Readonly<Record<string, readonly string[]>>
 }): ReactNode {
   const [bindings, setBindings] = useState<Readonly<Record<string, string>>>(initial)
   return (
@@ -56,6 +58,8 @@ function Harness({ bindings: initial = {}, tables = TABLES, models = MODELS, ext
       disabled={false}
       catalog={tables.catalog}
       {...extraLevels === undefined ? {} : { extraLevels }}
+      {...endpointLevels === undefined ? {} : { endpointLevels }}
+      {...endpointInputs === undefined ? {} : { endpointInputs }}
       facts={tables.facts}
       modalities={tables.modalities}
       sources={tables.sources}
@@ -105,6 +109,20 @@ describe('catalog matching', () => {
     // `off` 只来自 profile 的声明；拼在后面会读成「off 是一档能力」。
     render(<Harness extraLevels={{ 'glm-5.2': ['off'] }} />)
     expect(within(rowOf('glm-5.2')).getByText('off/high/max')).toBeDefined()
+  })
+
+  it('lets the endpoint’s own declaration replace the catalog entry’s levels', () => {
+    render(<Harness endpointLevels={{ 'glm-5.2': ['low', 'high'] }} />)
+    // 端点只说它接 low/high：目录那条 recorded 的档位不再标注。
+    expect(within(rowOf('glm-5.2')).getByText('low/high')).toBeDefined()
+    // A row the endpoint said nothing about keeps the catalog's reading.
+    expect(within(rowOf('glm-5.2-fast-preview/cc')).queryByText('low/high')).toBeNull()
+  })
+
+  it('lets the endpoint’s own image support replace the catalog entry’s', () => {
+    render(<Harness endpointInputs={{ 'glm-5.2': ['text'] }} />)
+    expect(within(rowOf('glm-5.2')).getByText('文')).toBeDefined()
+    expect(within(rowOf('glm-5.2')).queryByText('文·图')).toBeNull()
   })
 
   it('opens the picker on the longest recorded prefix and pins the chosen entry', () => {

@@ -47,6 +47,10 @@ export interface ModelResultsTableProps {
   readonly catalog: Readonly<Record<string, readonly string[]>>
   /** Levels that exist only in the edited profile, by model id. */
   readonly extraLevels?: Readonly<Record<string, readonly string[]>>
+  /** 端点自报的档位，按模型 id：有它就当这一行的全集，目录条目只在端点没报时才作数。 */
+  readonly endpointLevels?: Readonly<Record<string, readonly string[]>>
+  /** 端点自报的输入模态，按模型 id：有它就用它，目录条目只在端点没报时才作数。 */
+  readonly endpointInputs?: Readonly<Record<string, readonly string[]>>
   /** Bare-name facts filling what the endpoint left undisclosed. */
   readonly facts: Readonly<Record<string, ModelTableFacts>>
   /** 模态列用的裸名模态表。 */
@@ -151,7 +155,7 @@ function MatchCell(props: {
 export function ModelResultsTable(props: ModelResultsTableProps): ReactNode {
   const {
     title, ariaLabel, emptyText, models, picked, onToggle, onSelectAll, onSelectNone, onInvert,
-    disabled, catalog, extraLevels, facts, modalities, sources, bindings, onBind, resetToken,
+    disabled, catalog, extraLevels, endpointLevels, endpointInputs, facts, modalities, sources, bindings, onBind, resetToken,
   } = props
   const [query, setQuery] = useState('')
   // The row whose catalog picker is open, and what it is searching for.
@@ -266,7 +270,7 @@ export function ModelResultsTable(props: ModelResultsTableProps): ReactNode {
                         <th className={styles['resultHead']}>上下文窗口</th>
                         <th className={styles['resultHead']}>最大输出</th>
                         <th className={styles['resultHead']}>模态</th>
-                        <th className={styles['resultHead']} title="匹配到的条目记录的全部档位，保存时一并写入">思考档位</th>
+                        <th className={styles['resultHead']} title="端点自报的档位优先，端点没报时是匹配到的条目记录的档位；保存时一并写入">思考档位</th>
                       </tr>
                     </thead>
                     <tbody>
@@ -278,9 +282,12 @@ export function ModelResultsTable(props: ModelResultsTableProps): ReactNode {
                         const displayName = pinned ? entry?.name ?? model.name : model.name ?? entry?.name
                         const contextWindow = pinned ? entry?.contextWindow ?? model.contextWindow : model.contextWindow ?? entry?.contextWindow
                         const maxTokens = pinned ? entry?.maxTokens ?? model.maxTokens : model.maxTokens ?? entry?.maxTokens
-                        // 目录记录的档位与 profile 已声明的一起算「支持的档位」：
+                        // 端点自报的档位最权威：它就是这个路由接受的档位，目录条目只在端点没报时才作数。
                         // 它只用来标注，写入时全量带上，不由用户逐档挑；显示按词表顺序。
-                        const available = orderedLevels([...(entry?.levels ?? []), ...(extraLevels?.[model.id] ?? [])])
+                        const endpoint = endpointLevels?.[model.id]
+                        const available = orderedLevels(endpoint === undefined
+                          ? [...(entry?.levels ?? []), ...(extraLevels?.[model.id] ?? [])]
+                          : [...endpoint, ...(extraLevels?.[model.id] ?? [])])
                         return (
                           <Fragment key={model.id}>
                             <tr className={styles['resultRow']}>
@@ -312,7 +319,7 @@ export function ModelResultsTable(props: ModelResultsTableProps): ReactNode {
                               </td>
                               <td className={styles['resultCell']} title={contextWindow === undefined ? undefined : String(contextWindow)}>{formatCapacity(contextWindow) ?? '—'}</td>
                               <td className={styles['resultCell']} title={maxTokens === undefined ? undefined : String(maxTokens)}>{formatCapacity(maxTokens) ?? '—'}</td>
-                              <td className={styles['resultCell']}>{modalityLabel(entry?.input)}</td>
+                              <td className={styles['resultCell']}>{modalityLabel(endpointInputs?.[model.id] ?? entry?.input)}</td>
                               {/* 这一列给文字：表格有位置，方块留给空间紧张的选择器。 */}
                               <td className={styles['resultCell']}>
                                 {available.length === 0 ? '—' : available.join('/')}

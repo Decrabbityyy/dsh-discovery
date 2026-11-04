@@ -1,12 +1,12 @@
 /** Wire constants, derivation helpers, and presets of the discovery section. */
 import { describe, expect, it } from 'vitest'
-import { UI_CATALOG_PATH } from 'dsh-llm-discovery/vocabulary'
 import { CUSTOM_PRESET, ENGINE_PRESETS, PROTOCOLS } from '../src/client/presets.ts'
 import {
-  catalogKeyCandidates, catalogIndexOf, catalogSearchSeed, CREDENTIAL_REF_PATTERN, declaredInput, deriveKeyRef,
-  DISCOVERY_NS, DISCOVERY_PLUGIN, DYNAMIC_PLUGIN, entryId, isActivePlugin, matchCatalogEntry, matchesPickerQuery,
+  catalogKeyCandidates, catalogIndexOf, catalogSearchSeed, contractFieldsOf, CREDENTIAL_REF_PATTERN, declaredInput, deriveKeyRef,
+  DISCOVERY_MODELS_PATH, DISCOVERY_NS, DISCOVERY_PLUGIN, DYNAMIC_PLUGIN, DYNAMIC_ROUTES_PATH, entryId,
+  isActivePlugin, levelsToWrite, matchCatalogEntry, matchesPickerQuery,
   messageOf, modelDeclaration, parsePickerQuery,
-  PI_AI_NS, providerProfileOf, ROUTE_PATTERN,
+  PI_AI_NS, providerProfileOf, ROUTE_PATTERN, UI_CATALOG_PATH, UI_CATALOG_STATUS_PATH,
 } from '../src/client/discovery.ts'
 import type { CatalogEntry } from '../src/client/discovery.ts'
 import { formatCapacity, formatCapacityPair, levelMarks, orderedLevels } from '../src/client/format.ts'
@@ -54,9 +54,12 @@ describe('messageOf', () => {
   })
 })
 
-describe('catalog path', () => {
-  it('pins the section endpoint', () => {
+describe('browser endpoints', () => {
+  it('pins the plugin routes the browser POSTs to', () => {
+    expect(DISCOVERY_MODELS_PATH).toBe('/llm-discovery/models')
     expect(UI_CATALOG_PATH).toBe('/ui-settings-discovery/catalog')
+    expect(UI_CATALOG_STATUS_PATH).toBe('/ui-settings-discovery/catalog/status')
+    expect(DYNAMIC_ROUTES_PATH).toBe('/llm-dynamic-provider/routes')
   })
 })
 
@@ -144,6 +147,26 @@ describe('declaredInput', () => {
     expect(declaredInput(entryOf(['text']))).toBeUndefined()
     expect(declaredInput(entryOf([]))).toBeUndefined()
     expect(declaredInput(undefined)).toBeUndefined()
+  })
+})
+
+describe('modelDeclaration input modalities', () => {
+  const entryOf = (input: readonly string[]): CatalogEntry => ({ key: 'm', input, levels: [], sources: [] })
+  const matchOf = (input: readonly string[]): { key: string; bound: boolean; entry: CatalogEntry } =>
+    ({ key: 'm', bound: false, entry: entryOf(input) })
+
+  it('takes the endpoint’s own declaration over the catalog entry’s', () => {
+    expect(modelDeclaration({ id: 'cn:hy3', inputModalities: ['text', 'image'] }, new Set(), matchOf(['text'])).input)
+      .toEqual(['text', 'image'])
+    // 端点明确说只收文本时也照端点写：目录记的图片支持不算数。
+    expect(modelDeclaration({ id: 'cn:hy3', inputModalities: ['text'] }, new Set(), matchOf(['text', 'image'])).input)
+      .toEqual(['text'])
+  })
+
+  it('falls back to the catalog entry and then to what the profile declared', () => {
+    expect(modelDeclaration({ id: 'cn:hy3' }, new Set(), matchOf(['text', 'image'])).input).toEqual(['text', 'image'])
+    expect(modelDeclaration({ id: 'cn:hy3', input: ['image'] }, new Set(), matchOf(['text'])).input).toEqual(['image'])
+    expect(modelDeclaration({ id: 'cn:hy3', inputModalities: [] }, new Set(), undefined).input).toBeUndefined()
   })
 })
 
@@ -406,3 +429,37 @@ describe('CREDENTIAL_REF_PATTERN', () => {
     expect(deriveKeyRef('router-9').match(CREDENTIAL_REF_PATTERN)).not.toBeNull()
   })
 })
+
+describe('levelsToWrite', () => {
+  const match = {
+    key: 'glm-5.2',
+    bound: false,
+    entry: { key: 'glm-5.2', input: [], levels: ['off', 'low', 'medium', 'high', 'xhigh', 'max'], sources: [] },
+  }
+
+  it('takes the endpoint’s own declaration over any catalog guess', () => {
+    expect([...levelsToWrite({ low: 'low', high: 'high' }, match)]).toEqual(['low', 'high'])
+  })
+
+  it('falls back to the catalog entry and the levels the profile declared', () => {
+    expect([...levelsToWrite(undefined, match, ['xhigh'])]).toEqual(['off', 'low', 'medium', 'high', 'xhigh', 'max'])
+    expect([...levelsToWrite(undefined, undefined)]).toEqual([])
+  })
+
+  it('keeps the profile’s declared levels beside the endpoint’s', () => {
+    expect([...levelsToWrite({ high: 'high' }, match, ['max'])]).toEqual(['high', 'max'])
+  })
+})
+
+describe('contractFieldsOf', () => {
+  it('drops the endpoint’s level declaration for a catalog-served route', () => {
+    expect(contractFieldsOf({
+      id: 'cn:hy3',
+      name: 'Hy3',
+      contextWindow: 192_000,
+      maxTokens: 64_000,
+      reasoningEfforts: { low: 'low', high: 'high' },
+    })).toEqual({ id: 'cn:hy3', name: 'Hy3', contextWindow: 192_000, maxTokens: 64_000 })
+  })
+})
+

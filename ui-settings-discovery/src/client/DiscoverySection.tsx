@@ -1,16 +1,16 @@
-/** 「模型发现」设置分区：页内切三页——探测与采纳、动态路由、模型目录；用宿主的 `llm.discoverModels` offer 探测预设或自定义端点，把选中的模型采纳成一个新的 pi-ai 提供方。 */
+/** 「模型发现」设置分区：页内切三页——探测与采纳、动态路由、模型目录；探测走 connection 的鉴权 RPC 通道，把选中的模型采纳成一个新的 pi-ai 提供方。 */
 
 import { useEffect, useId, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import type { LlmDiscoveredModel } from '@deepseek-ai/dsh-api-remotes/client'
 import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
 import clsx from 'clsx'
 import {
-  CREDENTIAL_REF_PATTERN, deriveKeyRef, DISCOVERY_NS, DISCOVERY_PLUGIN, DYNAMIC_PLUGIN,
-  isActivePlugin, matchCatalogEntry, messageOf, modelDeclaration, PI_AI_NS, ROUTE_PATTERN,
+  CREDENTIAL_REF_PATTERN, contractFieldsOf, deriveKeyRef, DISCOVERY_MODELS_PATH, DISCOVERY_PLUGIN, DYNAMIC_PLUGIN,
+  isActivePlugin, levelsToWrite, matchCatalogEntry, messageOf, modelDeclaration, PI_AI_NS, ROUTE_PATTERN,
 } from './discovery.ts'
 import { useCatalog } from './catalogStore.ts'
-import type { DiscoveryApi, DiscoverySettingsSection } from './discovery.ts'
+import { postJson } from './api.ts'
+import type { DiscoveredRow, DiscoveryApi, DiscoverySettingsSection } from './discovery.ts'
 import { DynamicRoutes } from './DynamicRoutes.tsx'
 import { ModelCatalogPanel } from './ModelCatalogPanel.tsx'
 import { ModelResultsTable } from './ModelResultsTable.tsx'
@@ -57,7 +57,7 @@ function Loaded({ api, scope }: {
   const [apiKey, setApiKey] = useState('')
   const [probing, setProbing] = useState(false)
   const [probeError, setProbeError] = useState<string | undefined>(undefined)
-  const [candidates, setCandidates] = useState<readonly LlmDiscoveredModel[] | undefined>(undefined)
+  const [candidates, setCandidates] = useState<readonly DiscoveredRow[] | undefined>(undefined)
   const [picked, setPicked] = useState<ReadonlySet<string>>(new Set())
   // Bumped on every probe so the results table drops a stale filter.
   const [probeToken, setProbeToken] = useState(0)
@@ -194,27 +194,35 @@ function Loaded({ api, scope }: {
     setProbeError(undefined)
     setAdoptedRoute(undefined)
     try {
-      const response = await api.llm.discoverModels(DISCOVERY_NS, {
+      // 走带鉴权的路由，不经过宿主 discoverModels：那条会把回复投影成契约五格，端点档位过不去。
+      const reply = await postJson<{ models?: readonly DiscoveredRow[] }>(DISCOVERY_MODELS_PATH, {
         baseURL: baseURL.trim(),
         api: protocol,
         ...keyValue.length === 0 ? {} : { apiKey: keyValue },
       })
-      if (!response.ok) {
-        setProbeError(response.error.message)
-        return
-      }
-      const found = response.value
+      const found = reply.models ?? []
       setCandidates(found)
       setProbeToken(token => token + 1)
       // Everything found starts checked.
       setPicked(new Set(found.map(model => model.id)))
     } catch (error) {
-      // The transport rejected instead of answering.
       setProbeError(messageOf(error))
     } finally {
       setProbing(false)
     }
   }
+
+  /** 端点自报的档位与输入模态，按模型 id；宿主透传这两格时它们才在。 */
+  const endpointLevels = Object.fromEntries(
+    (candidates ?? [])
+      .filter(model => model.reasoningEfforts !== undefined)
+      .map(model => [model.id, Object.keys(model.reasoningEfforts ?? {})]),
+  )
+  const endpointInputs = Object.fromEntries(
+    (candidates ?? [])
+      .filter(model => model.inputModalities !== undefined && model.inputModalities.length > 0)
+      .map(model => [model.id, model.inputModalities ?? []]),
+  )
 
   /** Perform the adoption, returning a failure message or undefined. */
   const adoptOnce = async (): Promise<string | undefined> => {
@@ -249,11 +257,10 @@ function Loaded({ api, scope }: {
         ? {}
         : {
             models: selected.map((model) => {
-              // A catalog route inherits the installed catalog's reasoning and modalities;
-              if (isCatalogRoute) return { ...model }
+              // A catalog route inherits the installed catalog's reasoning and modalities.
+              if (isCatalogRoute) return contractFieldsOf(model)
               const match = matchCatalogEntry(model.id, catalogIndex, bindings)
-              // 档位不让人挑：写入时按条目全量带上。
-              return modelDeclaration(model, new Set(match?.entry.levels ?? []), match)
+              return modelDeclaration(model, levelsToWrite(model.reasoningEfforts, match), match)
             }),
           },
     }
@@ -436,6 +443,8 @@ function Loaded({ api, scope }: {
               facts={facts}
               modalities={modalities}
               sources={sources}
+              endpointLevels={endpointLevels}
+              endpointInputs={endpointInputs}
               bindings={bindings}
               index={catalogIndex}
               onBind={bindModel}
@@ -479,7 +488,7 @@ function Loaded({ api, scope }: {
                   <p className={styles['hint']}>
                     {isCatalogRoute
                       ? '该路由是 catalog 提供方：已知模型的思考能力自动继承，无需勾选。'
-                      : '思考档位与模态按每行匹配到的目录条目写入，不需要逐档选择。'}
+                      : '思考档位与图片支持按端点自报的来，端点没报时才用匹配到的目录条目，不需要逐档选择。'}
                   </p>
                   <div className={styles['actions']}>
                     <button
