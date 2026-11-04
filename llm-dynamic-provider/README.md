@@ -6,9 +6,13 @@
 
 本插件依赖 `dsh-llm-discovery`：它提供 models.dev 目录服务。没装它时本插件的宿主行不会激活（模型选择器里也就没有动态路由）。
 
+![「模型发现」→「动态路由」页：已声明的路由与非必填的新增表单](../../docs/images/dynamic-routes.png)
+
+*每条路由只保存端点、协议与可选显示名称；模型清单每次启动（或每次改动后）重新探测，不落到用户配置里。*
+
 ## 安装
 
-`dsh-llm-discovery` 是本插件的前置依赖，先装它，再装本插件：
+要求 `dsh` 0.1.7-rc 或 0.2.0-rc 宿主线。`dsh-llm-discovery` 是本插件的前置依赖，必须作为 profile 的直接依赖装一次（只作为传递依赖装进 `node_modules` 不会挂上它的 bundle 层，本插件的宿主行就不会激活）：
 
 ```sh
 dsh plugin --profile <name> add dsh-llm-discovery
@@ -104,7 +108,11 @@ UPSTREAM_API_KEY=你的密钥
 
 不用重启也可以重新读一遍目录并重新探测：安装 `dsh-client-ui-settings-discovery` 后，打开「设置」→「模型发现」→「模型目录」。那一页显示声明路由数、models.dev 目录的条数、刷新时间与来源，按钮「刷新目录与路由」会重新读取目录、重新探测所有声明路由，并把结果逐条列出来（每条路由的模型数，或它的失败原因）。
 
-插件自己的 HTTP 端点：`GET`/`POST /llm-dynamic-provider/probe` 读状态或触发一次全量刷新，`GET`/`POST /llm-dynamic-provider/routes` 读路由列表、按 `set` / `unset` 写入路由。两者只在挂了 Web 服务器时注册，随插件卸载撤销。
+![「模型目录」页：声明路由数、目录条数与来源、刷新按钮，以及逐条路由的探测回报](../../docs/images/catalog.png)
+
+*「刷新目录与路由」不等重启就重新读取目录并重新探测，回报写在这一页下方（这里是 `demo` 路由的 10 个模型）。*
+
+插件自己的端点：`POST /llm-dynamic-provider/probe` 读状态、`{ refresh: true }` 触发一次全量刷新；`POST /llm-dynamic-provider/routes` 用 `{ op: 'read' | 'set' | 'unset' }` 读路由表或写一条路由。两条路由进门前先过 `connection.requestRejection`（会话 cookie + Host/Origin 围栏，未鉴权直接 401/403），没有 connection 服务的部署不注册，随插件卸载撤销。
 
 ## 常见问题
 
@@ -116,14 +124,6 @@ UPSTREAM_API_KEY=你的密钥
 
 确认 `apiKeyEnv` 与 `.env` 中的名称一致，并确认密钥有读取模型列表和调用模型的权限。
 
-### 本地服务不需要密钥
-
-省略 `apiKeyEnv`。Ollama、LM Studio 和 llama.cpp 通常可以无认证使用。Anthropic、Gemini 和大多数公网网关需要密钥。
-
-### 模型容量不准确
-
-端点没有返回容量时，插件会使用内置目录或你设置的默认值。可以通过 `defaultContextWindow` 和 `defaultMaxTokens` 明确指定兜底值。
-
 ## 已知限制
 
 - Anthropic 和 Gemini 每次最多读取 1000 个模型，不继续读取后续分页。
@@ -133,8 +133,4 @@ UPSTREAM_API_KEY=你的密钥
 
 ## Model Experience
 
-插件只改变可选的 Provider 和模型，不向模型请求添加 prompt、消息或工具定义。
-
-#### KV Cache 影响
-
-无。插件不修改模型请求前缀。
+无：插件只改变可选的 Provider 和模型，不向模型请求添加 prompt、消息或工具定义，因此对 KV cache 没有影响。

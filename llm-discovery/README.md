@@ -4,6 +4,10 @@
 
 探测只读取端点信息：本插件不保存 API 密钥，也不会自动把探测结果写进设置。在设置页采纳 Provider 时，密钥由页面存入凭证存储。
 
+![探测结果表：名称、容量、模态与思考档位来自目录](../../docs/images/discovery-probe.png)
+
+*探测一个本地端点后的结果表。端点没披露的字段由目录补全，目录里没有的变体 id 交给「匹配目录」手动指定。*
+
 ## 目录服务
 
 本插件持有 models.dev 目录：挂载时读取，缓存在 `$DSH_HOME/storages/llm_models_dev_catalog.json`，之后增量刷新，并以 `modelsDevCatalog` 服务提供给组合里的其他插件。`dsh-llm-dynamic-provider` 与设置页面读的就是这一份。已有本地缓存时启动不等待联网；首次启动需要联网取第一份目录。
@@ -14,7 +18,7 @@
 
 ## 安装
 
-从 npmjs 安装探测插件和设置页面：
+要求 `dsh` 0.1.7-rc 或 0.2.0-rc 宿主线（更早的宿主请先升级，否则 peer 范围不接受）。从 npmjs 安装探测插件和设置页面：
 
 ```sh
 dsh plugin --profile web add dsh-llm-discovery
@@ -49,6 +53,22 @@ dsh --profile web --dump-config
 | Google Gemini | `google-generative-ai` | baseURL 必须包含版本路径，例如 `https://generativelanguage.googleapis.com/v1beta` |
 
 端点没有提供模型名称或容量时，插件默认会尝试用内置模型目录补全；无法确认的字段会在页面中显示为空。
+
+`baseURL` 是端点接受请求的 API 根地址，插件会在它后面自动补 `/models` 等路径，所以照抄上表即可；其中 Ollama 必须带上 `/v1`。
+
+### 端点自报的思考档位
+
+模型清单里带上推理能力的聚合代理（workbuddy 一类）会在每条模型上写 `reasoning_supported_efforts`，例如：
+
+```json
+{ "id": "cn:hy3", "context_length": 192000, "max_output_tokens": 64000, "reasoning_supported_efforts": ["low", "high"], "supports_images": true }
+```
+
+插件把它读成该模型的思考档位（`off/minimal/low/medium/high/xhigh/max` 之内，`none` 归一到 `off`）；`supported_reasoning_efforts`、`reasoning_efforts` 两个变体也认。端点声明的档位优先于 models.dev 目录，端点没声明时照旧用目录。
+
+同一条上的图片支持也会读：`supports_images`（以及 `supports_vision`、`supports_image_input`，只认布尔值）读成 `LlmDiscoveredModel.inputModalities`——这一格本来就在宿主契约里，浏览器侧直接可见。
+
+思考档位与图片支持回给设置页走的是本插件的 `POST /llm-discovery/models` 路由：请求体 `{ baseURL, api?, apiKey? }`，应答 `{ models: [...] }`，每条带 `reasoningEfforts` 与 `inputModalities`。这条路由进门前先过 `connection.requestRejection`——会话 cookie 与 Host/Origin 围栏不过就直接 401/403，handler 一行都不执行；没有 connection 服务的部署不注册它。宿主自己的 `llm.discoverModels` 仍只回契约里的五格，不经过这条路由的调用方（比如别的插件在进程内直接调）照旧拿不到档位。
 
 ## 可选配置
 
@@ -97,14 +117,6 @@ API 密钥无效或没有列出模型的权限。确认密钥和协议对应同�
 
 该地址可能不是模型 API baseURL，或者服务没有实现模型列表接口。检查供应方文档；必要时在「模型」设置页手工添加模型。
 
-### Gemini 探测失败
-
-选择 `google-generative-ai`，并使用包含 `/v1beta` 的原生 Gemini baseURL。OpenAI 兼容地址应改选 OpenAI 协议。
-
-### Ollama 能探测但采纳后无法对话
-
-Provider 的 baseURL 必须包含 `/v1`。推荐直接使用页面预设，或照抄上面「支持的端点」表中的地址。
-
 ## 已知限制
 
 - Anthropic 和 Gemini 每次最多读取 1000 个模型，不继续读取后续分页。
@@ -113,8 +125,4 @@ Provider 的 baseURL 必须包含 `/v1`。推荐直接使用页面预设，或�
 
 ## Model Experience
 
-探测结果只显示给配置用户，不会进入模型的 prompt、消息、schema 或工具结果。
-
-#### KV Cache 影响
-
-无。插件不参与模型请求。
+无：探测结果只显示给配置用户，不进入模型的 prompt、消息、schema 或工具结果，因此对 KV cache 没有影响。

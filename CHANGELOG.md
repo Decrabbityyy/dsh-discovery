@@ -4,6 +4,25 @@
 
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [未发布]
+
+### 破坏性变更
+
+- **三处浏览器面端点现在都先过鉴权。** 之前 `/ui-settings-discovery/catalog`、`/ui-settings-discovery/catalog/status`、`/llm-dynamic-provider/routes`、`/llm-dynamic-provider/probe` 是裸 HTTP 路由（任何能打开这个端口的人都能读目录、写路由、让宿主去探测）。现在每条路由进门前先调 `connection.requestRejection(request)`：没有会话 cookie 或来源不被信任时直接 401/403，handler 一行都不会执行。路径本身不变，但调用方必须带浏览器会话（`GET` 那半边也改成了 `POST`，见下）。
+  - 顺带记录一条宿主限制：`connection.rpc.handle(...)`（插件自定义 RPC 通道）在插件侧不可用——它内部拿 connection 服务自己 fiber 的 ctx 去访问 `webServer`（那个 fiber 只 inject 了 `credentials`），任何插件调用都会抛 `cannot get property "webServer" without inject`。可用的鉴权面是 `requestRejection` / `fetch.register`，本次走前者。
+
+### 新增
+
+- **`/llm-discovery/models` 探测路由（`POST`，带鉴权）。** 请求体 `{ baseURL, api?, apiKey? }`，由 `dsh-llm-discovery` 直接跑一遍探测引擎阶梯并回 `{ models: [...] }`，每条带 `reasoningEfforts` 与 `inputModalities`——宿主的 `llm.discoverModels` 会把回复投影成契约五格，档位过不去，所以设置页走这条。草稿密钥只用这一次、不落盘；探测失败回 422 `{ error }`。
+- **端点自报的思考档位会被读走。** 聚合代理（workbuddy 一类）在 `GET /models` 的每条模型上写 `reasoning_supported_efforts`（变体 `supported_reasoning_efforts`、`reasoning_efforts`，接受数组或逗号分隔字符串），`dsh-llm-discovery` 现在把它读成该模型的档位：只保留 `off/minimal/low/medium/high/xhigh/max` 里的档位，`none` 归一成 `off`。端点这份优先于 models.dev 目录，端点没报时照旧用目录。
+- **端点自报的图片支持也一起读。** 同一行的 `supports_images`（LiteLLM 的 `supports_vision`、`supports_image_input` 也认，只认布尔值）读成契约里的 `inputModalities`：`true` → `text + image`，`false` → 只文本，没报就交给目录。采纳时写进 `input`，动态路由装配 pi-ai 模型时也按它决定 `model.input`。
+- **「模型发现」页与动态路由都以端点声明为准。** 探测回复里带了 `reasoningEfforts`/`inputModalities` 时，结果表两列与采纳写入的内容都以端点为准（目录条目只在端点没报时作数）；`dsh-llm-dynamic-provider` 装配 pi-ai 模型时同理，`reasoning`/`thinkingLevelMap`/`input` 先用端点声明。
+
+### 依赖
+
+- 需要宿主提供 connection 服务（`ctx.connection.requestRejection`）。没有它时这些路由不注册（页面读目录/探测会报通道不可用），插件其余部分照常工作。
+- 宿主契约（`LlmDiscoveredModel` / `llm.discoverModels`）不需要改动：档位走插件自己的路由，`inputModalities` 本来就在契约里。
+
 ## [0.2.1] - 2026-10-15
 
 ### 破坏性变更

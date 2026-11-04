@@ -57,6 +57,10 @@ tests/
 
 新增一级引擎：在 `engine/engines.ts` 写 `probe*`，加进 `discoveryEngines` 的 ladder，并在 `EngineSwitches` 与 `Config` 里补开关与默认值（默认值写在 `resolveDiscoveryConfig`，那是唯一一处）。用例放在 `tests/engine/engines.spec.ts`，配合 `tests/support/server.ts` 起假端点。
 
+一条结果除了宿主契约的字段，还可以带 `reasoningEfforts`（`DiscoveredModel`）：端点的 `reasoning_supported_efforts`（变体 `supported_reasoning_efforts`、`reasoning_efforts`）由 `endpointReasoningEfforts()` 读成 pi-ai 的档位形状（`none` → `off` → `null`）；`supports_images`（变体 `supports_vision`、`supports_image_input`，只认布尔值）由 `endpointInputModalities()` 读成契约里的 `inputModalities`。`enrichModels` 与 `enrichModelsFromCatalog` 只补端点没披露的字段，这两格原样带过。
+
+宿主 `llm.discoverModels` 会把回复投影成契约里的五个字段，`reasoningEfforts` 过不去。所以 `apply()` 另外在 connection 的鉴权通道上注册一条 `POST /dsh-discovery/models`（`DISCOVERY_RPC_CHANNEL` + `RPC_ENDPOINTS.models`）：handler 走同一个 `discoverEndpoint`，把带档位的行原样回给设置页。注册用 `ctx.get('connection')` + `ctx.inject(['connection'], serve)`，没有 connection 服务的部署（比如纯 CLI）只是没有这条通道。用例见 `tests/probe-channel.spec.ts`。
+
 ## 目录服务
 
 `provideModelCatalog(ctx, options)` 建目录并注册为 `CATALOG_SERVICE`（`modelsDevCatalog`）。契约是 `SharedCatalog`：`factsOf`、`inputModalitiesOf`、`envelope`、`status`、`refresh`、`ready`。
