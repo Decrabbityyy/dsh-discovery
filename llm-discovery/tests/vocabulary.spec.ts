@@ -2,16 +2,22 @@
 
 import { describe, expect, it } from 'vitest'
 import {
+  DISCOVERY_MODELS_PATH,
   DISCOVERY_NS,
   DYNAMIC_NS,
+  DYNAMIC_PROBE_PATH,
+  DYNAMIC_ROUTES_PATH,
   PI_AI_NS,
   ROUTE_PROTOCOLS,
   THINKING_LEVELS,
   UI_CATALOG_PATH,
+  UI_CATALOG_STATUS_PATH,
   catalogEnvelope,
   catalogKeyCandidates,
   catalogKeyIndexOf,
   deriveKeyRef,
+  endpointInputModalities,
+  endpointReasoningEfforts,
   mergeCatalogEnvelopes,
   messageOf,
   reasoningEffortsOf,
@@ -52,6 +58,50 @@ describe('vocabulary', () => {
     expect(messageOf(new Error('broken'))).toBe('broken')
     expect(messageOf('plain')).toBe('plain')
     expect(messageOf(42)).toBe('42')
+  })
+})
+
+describe('endpoint-advertised thinking levels', () => {
+  it('reads reasoning_supported_efforts into the pi-ai reasoningEfforts shape', () => {
+    expect(endpointReasoningEfforts({ reasoning_supported_efforts: ['low', 'high', 'max'] }))
+      .toEqual({ low: 'low', high: 'high', max: 'max' })
+  })
+
+  it('normalizes none to off and drops levels outside the vocabulary', () => {
+    expect(endpointReasoningEfforts({ reasoning_supported_efforts: ['none', 'medium', 'turbo', 7] }))
+      .toEqual({ off: null, medium: 'medium' })
+    expect(endpointReasoningEfforts({ reasoning_supported_efforts: ['HIGH'] })).toEqual({ high: 'high' })
+  })
+
+  it('accepts the variant field spellings and a comma-separated string, first field winning', () => {
+    expect(endpointReasoningEfforts({ supported_reasoning_efforts: ['low'] })).toEqual({ low: 'low' })
+    expect(endpointReasoningEfforts({ reasoning_efforts: 'low, xhigh' })).toEqual({ low: 'low', xhigh: 'xhigh' })
+    expect(endpointReasoningEfforts({ reasoning_supported_efforts: ['max'], reasoning_efforts: ['low'] }))
+      .toEqual({ max: 'max' })
+  })
+
+  it('answers undefined when the endpoint declares nothing the vocabulary knows', () => {
+    expect(endpointReasoningEfforts({})).toBeUndefined()
+    expect(endpointReasoningEfforts({ supports_reasoning: true })).toBeUndefined()
+    expect(endpointReasoningEfforts({ reasoning_supported_efforts: [] })).toBeUndefined()
+    expect(endpointReasoningEfforts({ reasoning_supported_efforts: ['turbo'] })).toBeUndefined()
+  })
+})
+
+describe('endpoint-advertised input modalities', () => {
+  it('spells an advertised image input as the pi-ai wire modalities', () => {
+    expect(endpointInputModalities({ supports_images: true })).toEqual(['text', 'image'])
+    expect(endpointInputModalities({ supports_vision: true })).toEqual(['text', 'image'])
+  })
+
+  it('reads an explicit refusal as text-only', () => {
+    expect(endpointInputModalities({ supports_images: false })).toEqual(['text'])
+  })
+
+  it('answers undefined when the endpoint declares nothing, or declares it as a string', () => {
+    expect(endpointInputModalities({})).toBeUndefined()
+    expect(endpointInputModalities({ supports_reasoning: true })).toBeUndefined()
+    expect(endpointInputModalities({ supports_images: 'true' })).toBeUndefined()
   })
 })
 
@@ -275,11 +325,17 @@ describe('parseModelFacts', () => {
   })
 })
 
-describe('catalog envelope', () => {
-  it('pins the section catalog path', () => {
+describe('browser endpoints', () => {
+  it('pins the plugin routes the browser POSTs to', () => {
+    expect(DISCOVERY_MODELS_PATH).toBe('/llm-discovery/models')
     expect(UI_CATALOG_PATH).toBe('/ui-settings-discovery/catalog')
+    expect(UI_CATALOG_STATUS_PATH).toBe('/ui-settings-discovery/catalog/status')
+    expect(DYNAMIC_ROUTES_PATH).toBe('/llm-dynamic-provider/routes')
+    expect(DYNAMIC_PROBE_PATH).toBe('/llm-dynamic-provider/probe')
   })
+})
 
+describe('catalog envelope', () => {
   it('omits a model that declares levels, modalities, and capacities for nothing', () => {
     expect(catalogEnvelope([['bare', {}]])).toEqual({ catalog: {}, modalities: {}, facts: {} })
   })

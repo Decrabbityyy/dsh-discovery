@@ -1,14 +1,28 @@
 import { LlmError } from '@deepseek-ai/dsh-llm'
 import type { LlmDiscoveredModel } from '@deepseek-ai/dsh-llm'
+import { endpointInputModalities, endpointReasoningEfforts } from '../vocabulary.ts'
+import type { EndpointReasoning, ModelModality } from '../vocabulary.ts'
 import type { ResolvedDiscoveryConfig } from './config.ts'
 import { fetchJson } from './http.ts'
 import type { JsonFetchFailure } from './http.ts'
 
 /** The engines of the discovery ladder, in probe order: the endpoint-specific ones run before the generic listing floor, because an endpoint that answers */
 
+/** 一条探测结果：宿主契约的五格，加上端点自报的思考档位（宿主 RPC 目前不透传这一格）。 */
+export type DiscoveredModel = LlmDiscoveredModel & EndpointReasoning
+
+function factsOf(row: Readonly<Record<string, unknown>>): EndpointReasoning & { readonly inputModalities?: readonly ModelModality[] } {
+  const reasoningEfforts = endpointReasoningEfforts(row)
+  const inputModalities = endpointInputModalities(row)
+  return {
+    ...reasoningEfforts === undefined ? {} : { reasoningEfforts },
+    ...inputModalities === undefined ? {} : { inputModalities },
+  }
+}
+
 /** One engine rung's verdict. */
 export type EngineVerdict =
-  | { readonly kind: 'models'; readonly models: readonly LlmDiscoveredModel[] }
+  | { readonly kind: 'models'; readonly models: readonly DiscoveredModel[] }
   | { readonly kind: 'skip' }
   | { readonly kind: 'fail'; readonly error: LlmError }
 
@@ -83,7 +97,7 @@ async function probeOllama(facts: ProbeFacts): Promise<EngineVerdict> {
   if (tags.kind !== 'ok') return miss(`${base}/api/tags`, tags)
   const entries = record(tags.body)?.['models']
   if (!Array.isArray(entries)) return { kind: 'skip' }
-  const models: LlmDiscoveredModel[] = []
+  const models: DiscoveredModel[] = []
   for (const entry of entries) {
     const row = record(entry)
     const id = row && label(row['name'], row['model'])
@@ -146,7 +160,7 @@ async function probeLitellm(facts: ProbeFacts): Promise<EngineVerdict> {
     }
     const entries = record(result.body)?.['data']
     if (!Array.isArray(entries)) continue
-    const models: LlmDiscoveredModel[] = []
+    const models: DiscoveredModel[] = []
     for (const entry of entries) {
       const row = record(entry)
       if (!row) continue
@@ -159,6 +173,8 @@ async function probeLitellm(facts: ProbeFacts): Promise<EngineVerdict> {
         id,
         ...(contextWindow === undefined ? {} : { contextWindow }),
         ...(maxTokens === undefined ? {} : { maxTokens }),
+        // 行上的字段优先于嵌套 model_info 里的同名项。
+        ...factsOf({ ...info, ...row }),
       })
     }
     return { kind: 'models', models }
@@ -214,7 +230,7 @@ async function probeGoogleModels(facts: ProbeFacts): Promise<EngineVerdict> {
       error: new LlmError(`llm-discovery: ${url} has no "models" array; enter this provider's models by hand`, 'DISCOVERY_FAILED'),
     }
   }
-  const models: LlmDiscoveredModel[] = []
+  const models: DiscoveredModel[] = []
   for (const entry of entries) {
     const row = record(entry)
     if (!row) continue
@@ -263,7 +279,7 @@ async function probeOpenAiModels(facts: ProbeFacts): Promise<EngineVerdict> {
       error: new LlmError(`llm-discovery: ${url} has no "data" array; enter this provider's models by hand`, 'DISCOVERY_FAILED'),
     }
   }
-  const models: LlmDiscoveredModel[] = []
+  const models: DiscoveredModel[] = []
   for (const entry of entries) {
     const row = record(entry)
     if (!row) continue
@@ -279,6 +295,7 @@ async function probeOpenAiModels(facts: ProbeFacts): Promise<EngineVerdict> {
       ...(name === undefined ? {} : { name }),
       ...(contextWindow === undefined ? {} : { contextWindow }),
       ...(maxTokens === undefined ? {} : { maxTokens }),
+      ...factsOf(row),
     })
   }
   return { kind: 'models', models }

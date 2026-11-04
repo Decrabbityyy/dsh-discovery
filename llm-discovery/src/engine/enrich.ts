@@ -1,5 +1,5 @@
-import type { LlmDiscoveredModel } from '@deepseek-ai/dsh-llm'
 import { getBuiltinModels, getBuiltinProviders } from '@earendil-works/pi-ai/providers/all'
+import type { DiscoveredModel } from './engines.ts'
 
 interface CatalogFacts {
   readonly name: string
@@ -24,13 +24,13 @@ function catalogIndex(): ReadonlyMap<string, CatalogFacts> {
 }
 
 /** Fill the fields one discovered model left undisclosed from the bundled catalog. */
-export function enrichModels(models: readonly LlmDiscoveredModel[]): LlmDiscoveredModel[] {
+export function enrichModels(models: readonly DiscoveredModel[]): DiscoveredModel[] {
   const catalog = catalogIndex()
   return models.map((model) => {
     const facts = catalog.get(model.id)
     if (facts === undefined) return { ...model }
     return {
-      id: model.id,
+      ...model,
       name: model.name ?? facts.name,
       contextWindow: model.contextWindow ?? facts.contextWindow,
       maxTokens: model.maxTokens ?? facts.maxTokens,

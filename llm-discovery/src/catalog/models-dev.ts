@@ -1,7 +1,7 @@
-import { normalizeModelName } from '../vocabulary.ts'
+import { normalizeLevel, normalizeModelName } from '../vocabulary.ts'
 import type { ModelModality, ModelModalities } from '../vocabulary.ts'
 
-export { normalizeModelName }
+export { normalizeLevel, normalizeModelName }
 export type { ModelModality, ModelModalities } from '../vocabulary.ts'
 
 export const MODELS_DEV_URL = 'https://models.dev/api.json'
@@ -145,11 +145,6 @@ function placeFacts(index: Map<string, ModelFacts>, group: RecordGroup, key: str
   }
   // Unreachable in practice: it would take a provider whose recorded id spells
   // three other providers' qualified keys. The key's own winner stands.
-}
-
-/** models.dev's `none` spells the harness level `off`; every other value passes through. */
-export function normalizeLevel(value: string): string {
-  return value === 'none' ? 'off' : value
 }
 
 /** Parse the models.dev api.json body into a modelKey → levels index, keyed exactly as {@link parseModelFacts} keys it. */

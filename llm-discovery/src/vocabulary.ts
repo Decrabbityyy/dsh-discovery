@@ -30,6 +30,51 @@ export const THINKING_LEVELS = ['off', 'minimal', 'low', 'medium', 'high', 'xhig
 
 export type ThinkingLevel = (typeof THINKING_LEVELS)[number]
 
+/** models.dev 的 `none` 与 OpenAI 风格的 `none` 都读作 `off`；其余值原样小写。 */
+export function normalizeLevel(value: string): string {
+  const level = value.trim().toLowerCase()
+  return level === 'none' ? 'off' : level
+}
+
+const ENDPOINT_EFFORT_FIELDS = ['reasoning_supported_efforts', 'supported_reasoning_efforts', 'reasoning_efforts'] as const
+
+/** 端点自报的档位读成 pi-ai 的 `reasoningEfforts`（`off` → `null`）；词表外的值丢掉，一个不剩时 undefined。 */
+export function endpointReasoningEfforts(row: Readonly<Record<string, unknown>>): Record<string, string | null> | undefined {
+  const known = new Set<string>(THINKING_LEVELS)
+  for (const field of ENDPOINT_EFFORT_FIELDS) {
+    const raw = row[field]
+    const candidates = Array.isArray(raw) ? raw : typeof raw === 'string' ? raw.split(/[\s,]+/) : []
+    const levels: string[] = []
+    for (const value of candidates) {
+      if (typeof value !== 'string') continue
+      const level = normalizeLevel(value)
+      if (known.has(level) && !levels.includes(level)) levels.push(level)
+    }
+    if (levels.length === 0) continue
+    const efforts: Record<string, string | null> = {}
+    for (const level of levels) efforts[level] = level === 'off' ? null : level
+    return efforts
+  }
+  return undefined
+}
+
+const ENDPOINT_IMAGE_FIELDS = ['supports_images', 'supports_vision', 'supports_image_input'] as const
+
+/** 端点自报的图片支持读成输入模态：`true` 带图、`false` 只文本、没报 undefined；字符串不算声明。 */
+export function endpointInputModalities(row: Readonly<Record<string, unknown>>): readonly ModelModality[] | undefined {
+  for (const field of ENDPOINT_IMAGE_FIELDS) {
+    const value = row[field]
+    if (typeof value !== 'boolean') continue
+    return value ? ['text', 'image'] : ['text']
+  }
+  return undefined
+}
+
+/** 探测结果里宿主契约之外的那一格：端点自报的思考档位。 */
+export interface EndpointReasoning {
+  readonly reasoningEfforts?: Readonly<Record<string, string | null>>
+}
+
 /** Build one model entry's `reasoningEfforts` declaration from the picked levels, or `undefined` when none are picked. */
 export function reasoningEffortsOf(levels: ReadonlySet<string>): Record<string, string | null> | undefined {
   if (levels.size === 0) return undefined
@@ -101,17 +146,86 @@ export function messageOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error)
 }
 
-/** The exact-path HTTP route the discovery settings section's own host half serves the models.dev index on. */
+/** 浏览器面端点：插件自己注册路由，但进门前用 connection 的会话/来源校验，不再是被绕过的裸路由。 */
+export const DISCOVERY_MODELS_PATH = '/llm-discovery/models'
 export const UI_CATALOG_PATH = '/ui-settings-discovery/catalog'
-
-/** 动态路由插件自己的端点：GET 报状态，POST 重新探测所有声明路由。 */
+export const UI_CATALOG_STATUS_PATH = '/ui-settings-discovery/catalog/status'
+export const DYNAMIC_ROUTES_PATH = '/llm-dynamic-provider/routes'
 export const DYNAMIC_PROBE_PATH = '/llm-dynamic-provider/probe'
 
-/** 路由声明的读写端点：GET 报文，POST set/unset。 */
-export const DYNAMIC_ROUTES_PATH = '/llm-dynamic-provider/routes'
+/** 宿主 connection 服务里本插件用到的那一面：把同一套会话 cookie 与 Host/Origin 校验加到自己的路由上。 */
+export interface ConnectionGateFace {
+  requestRejection(request: { readonly headers: Record<string, string | string[] | undefined> }): 401 | 403 | undefined
+}
 
-/** 目录状态的浏览器面端点：GET 只回状态，POST 重新读取目录。 */
-export const UI_CATALOG_STATUS_PATH = '/ui-settings-discovery/catalog/status'
+/** 路由处理器读到的 Node 请求面（只写本插件用得到的那几格）。 */
+export interface RouteRequest {
+  readonly headers: Record<string, string | string[] | undefined>
+}
+
+/** 路由处理器写回的 Node 应答面。 */
+export interface RouteResponse {
+  statusCode: number
+  setHeader(name: string, value: string): void
+  end(body?: string): void
+}
+
+/** 宿主 webServer 服务里本插件用到的那一面：注册一条 exact 路由。 */
+export interface WebServerRouteFace {
+  register(route: {
+    kind: 'exact'
+    path: string
+    handler: (req: RouteRequest, res: RouteResponse) => void | Promise<void>
+  }): () => void
+}
+
+/** 一次调用的 JSON 应答。 */
+export function sendJson(res: RouteResponse, status: number, body: unknown): void {
+  res.statusCode = status
+  res.setHeader('content-type', 'application/json')
+  res.end(JSON.stringify(body))
+}
+
+/** 一次调用的失败应答：`{ error }`。 */
+export function sendError(res: RouteResponse, status: number, message: string): void {
+  sendJson(res, status, { error: message })
+}
+
+/** 先过 connection 的会话与来源校验；不通过时写好 401/403 并给 true。 */
+export function rejectUnauthorized(gate: ConnectionGateFace, req: RouteRequest, res: RouteResponse): boolean {
+  const rejection = gate.requestRejection({ headers: req.headers })
+  if (rejection === undefined) return false
+  res.statusCode = rejection
+  res.end(rejection === 401 ? 'unauthorized' : 'forbidden')
+  return true
+}
+
+/** 读完一个 JSON 请求体；不是 JSON 时给 undefined。 */
+export async function readJsonBody(req: unknown): Promise<unknown> {
+  const stream = req as {
+    on(event: 'data', cb: (chunk: Uint8Array) => void): void
+    on(event: 'end', cb: () => void): void
+    on(event: 'error', cb: (error: Error) => void): void
+  }
+  const chunks: Uint8Array[] = []
+  await new Promise<void>((resolve, reject) => {
+    stream.on('data', chunk => { chunks.push(chunk) })
+    stream.on('end', resolve)
+    stream.on('error', reject)
+  })
+  const bytes = new Uint8Array(chunks.reduce((total, chunk) => total + chunk.length, 0))
+  let offset = 0
+  for (const chunk of chunks) {
+    bytes.set(chunk, offset)
+    offset += chunk.length
+  }
+  try {
+    return JSON.parse(new TextDecoder().decode(bytes)) as unknown
+  } catch {
+    return undefined
+  }
+}
+
 
 /** 共享目录在 Cordis 服务表里的名字。 */
 export const CATALOG_SERVICE = 'modelsDevCatalog'

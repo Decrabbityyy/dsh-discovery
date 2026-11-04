@@ -25,6 +25,22 @@ describe('enrichModels', () => {
     expect(enrichModels([{ id: 'acme-private', name: 'Acme' }])).toEqual([{ id: 'acme-private', name: 'Acme' }])
   })
 
+  it('carries an endpoint-declared level set through the fill', () => {
+    const levels = { low: 'low', max: 'max' } as const
+    expect(enrichModels([{ id: 'claude-haiku-4-5', reasoningEfforts: levels }])).toEqual([
+      {
+        id: 'claude-haiku-4-5',
+        name: 'Claude Haiku 4.5 (latest)',
+        contextWindow: 200_000,
+        maxTokens: 64_000,
+        reasoningEfforts: levels,
+      },
+    ])
+    expect(enrichModels([{ id: 'acme-private', reasoningEfforts: levels }])).toEqual([
+      { id: 'acme-private', reasoningEfforts: levels },
+    ])
+  })
+
   it('serves repeat calls from the memoized index', () => {
     enrichModels([{ id: 'claude-haiku-4-5' }])
     expect(enrichModels([{ id: 'gpt-4.1' }])).toEqual([

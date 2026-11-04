@@ -1,7 +1,8 @@
 import { INVALID_CREDENTIAL_CODE, LlmError, normalizeApiKey } from '@deepseek-ai/dsh-llm'
-import type { LlmDiscoveredModel, LlmModelDiscoveryOperation } from '@deepseek-ai/dsh-llm'
+import type { LlmModelDiscoveryOperation } from '@deepseek-ai/dsh-llm'
 import type { ResolvedDiscoveryConfig } from './config.ts'
 import { discoveryEngines } from './engines.ts'
+import type { DiscoveredModel } from './engines.ts'
 import { enrichModels } from './enrich.ts'
 
 /** The namespace this plugin registers. It owns no settings section and no routes. */
@@ -24,7 +25,7 @@ function probeKey(raw: string | undefined): string | undefined {
 export async function discoverEndpoint(
   request: LlmModelDiscoveryOperation,
   config: ResolvedDiscoveryConfig,
-): Promise<LlmDiscoveredModel[]> {
+): Promise<DiscoveredModel[]> {
   const baseURL = request.baseURL?.trim()
   if (!baseURL) {
     throw new LlmError(

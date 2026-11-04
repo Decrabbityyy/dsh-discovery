@@ -161,6 +161,45 @@ describe('litellm engine', () => {
     })
   })
 
+  it('reads thinking levels from the row or its nested model_info block', async () => {
+    await withServer({
+      '/model_group/info': {
+        body: JSON.stringify({
+          data: [
+            { model_group: 'nested-m', model_info: { reasoning_supported_efforts: ['low', 'high'] } },
+            { model_name: 'flat-m', reasoning_supported_efforts: ['max'], model_info: { reasoning_supported_efforts: ['low'] } },
+          ],
+        }),
+      },
+    }, async (server) => {
+      const models = await discoverEndpoint({ baseURL: server.url }, config)
+      expect(models).toEqual([
+        { id: 'nested-m', reasoningEfforts: { low: 'low', high: 'high' } },
+        // The row's own field wins over the nested block's.
+        { id: 'flat-m', reasoningEfforts: { max: 'max' } },
+      ])
+    })
+  })
+
+  it('reads the vision support LiteLLM records in its nested model_info block', async () => {
+    await withServer({
+      '/model_group/info': {
+        body: JSON.stringify({
+          data: [
+            { model_group: 'vision-m', model_info: { supports_vision: true } },
+            { model_name: 'text-m', supports_vision: false },
+          ],
+        }),
+      },
+    }, async (server) => {
+      const models = await discoverEndpoint({ baseURL: server.url }, config)
+      expect(models).toEqual([
+        { id: 'vision-m', inputModalities: ['text', 'image'] },
+        { id: 'text-m', inputModalities: ['text'] },
+      ])
+    })
+  })
+
   it('walks past routes without a data array', async () => {
     await withServer({
       '/model_group/info': { body: '{}' },
@@ -224,6 +263,76 @@ describe('generic OpenAI listing engine', () => {
         { id: 'b', name: 'B', contextWindow: 200 },
         { id: 'c', contextWindow: 300, maxTokens: 33 },
         { id: 'd', maxTokens: 44 },
+      ])
+    })
+  })
+
+  it('carries the thinking levels a gateway declares on each row', async () => {
+    await withServer({
+      '/models': {
+        body: JSON.stringify({
+          data: [
+            // workbuddy 一类聚合代理：每条带 reasoning_supported_efforts。
+            { id: 'cn:hy3', context_length: 192_000, max_output_tokens: 64_000, reasoning_supported_efforts: ['low', 'high'] },
+            { id: 'cn:glm-5.3', reasoning_supported_efforts: ['low', 'high', 'max'], reasoning_default_effort: 'high' },
+            // OpenAI 的 `none` 归一成 `off`（写成 null），不认识的档位丢掉。
+            { id: 'plain-model', reasoning_supported_efforts: ['none', 'turbo', 'HIGH'] },
+            { id: 'no-levels', supports_reasoning: true },
+            { id: 'junk-levels', reasoning_supported_efforts: 'nope' },
+          ],
+        }),
+      },
+    }, async (server) => {
+      const models = await discoverEndpoint({ baseURL: server.url, apiKey: 'sk-test' }, config)
+      expect(models).toEqual([
+        { id: 'cn:hy3', contextWindow: 192_000, maxTokens: 64_000, reasoningEfforts: { low: 'low', high: 'high' } },
+        { id: 'cn:glm-5.3', reasoningEfforts: { low: 'low', high: 'high', max: 'max' } },
+        { id: 'plain-model', reasoningEfforts: { off: null, high: 'high' } },
+        { id: 'no-levels' },
+        { id: 'junk-levels' },
+      ])
+    })
+  })
+
+  it('reads a comma-separated effort string and prefers it over the other field spellings', async () => {
+    await withServer({
+      '/models': {
+        body: JSON.stringify({
+          data: [
+            { id: 'string-form', reasoning_efforts: 'low, medium ,xhigh' },
+            { id: 'first-field-wins', reasoning_supported_efforts: ['max'], supported_reasoning_efforts: ['low'] },
+          ],
+        }),
+      },
+    }, async (server) => {
+      const models = await discoverEndpoint({ baseURL: server.url }, config)
+      expect(models).toEqual([
+        { id: 'string-form', reasoningEfforts: { low: 'low', medium: 'medium', xhigh: 'xhigh' } },
+        { id: 'first-field-wins', reasoningEfforts: { max: 'max' } },
+      ])
+    })
+  })
+
+  it('carries the input modalities a gateway declares for each row', async () => {
+    await withServer({
+      '/models': {
+        body: JSON.stringify({
+          data: [
+            { id: 'cn:hy3', supports_images: true },
+            { id: 'cn:text-only', supports_images: false },
+            // 只认布尔值：字符串不算声明，端到端的装配继续按「未知」处理。
+            { id: 'stringy', supports_images: 'true' },
+            { id: 'silent' },
+          ],
+        }),
+      },
+    }, async (server) => {
+      const models = await discoverEndpoint({ baseURL: server.url }, config)
+      expect(models).toEqual([
+        { id: 'cn:hy3', inputModalities: ['text', 'image'] },
+        { id: 'cn:text-only', inputModalities: ['text'] },
+        { id: 'stringy' },
+        { id: 'silent' },
       ])
     })
   })
