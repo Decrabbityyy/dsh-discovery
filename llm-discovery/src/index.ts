@@ -4,7 +4,7 @@ import { DISCOVERY_NAMESPACE, discoverEndpoint, enrichModels, resolveDiscoveryCo
 import type { Config } from './engine.ts'
 import { provideModelCatalog } from './catalog/service.ts'
 import { onVolatileUpdate } from './loader-config.ts'
-import { DISCOVERY_MODELS_PATH, messageOf, readJsonBody, rejectUnauthorized, sendError, sendJson } from './vocabulary.ts'
+import { CATALOG_PATH, CATALOG_STATUS_PATH, DISCOVERY_MODELS_PATH, messageOf, readJsonBody, rejectUnauthorized, sendError, sendJson } from './vocabulary.ts'
 import type { ConnectionGateFace, SharedCatalog, WebServerRouteFace } from './vocabulary.ts'
 
 export { Config, resolveDiscoveryConfig } from './engine.ts'
@@ -58,7 +58,7 @@ export function apply(ctx: Context, config?: Config): void {
     return resolved.enrichment ? enrichModelsFromCatalog(bundled, catalog) : bundled
   })
 
-  // 设置页的探测走这条带鉴权的路由：宿主的 discoverModels 会把结果投影成契约五格，档位过不去。
+  // 浏览器面都在这里：目录是本插件的服务，探测只有这里有引擎；两条都先过 connection 的鉴权。
   const serve = (scope: Context): void => {
     const connection = scope.get('connection') as ConnectionGateFace | undefined
     const webServer = scope.get('webServer') as WebServerRouteFace | undefined
@@ -83,6 +83,27 @@ export function apply(ctx: Context, config?: Config): void {
         }
       },
     }), 'llm-discovery: models endpoint')
+    scope.effect(() => webServer.register({
+      kind: 'exact',
+      path: CATALOG_PATH,
+      handler: async (req, res) => {
+        if (rejectUnauthorized(connection, req, res)) return
+        // 客户端总会带一个 JSON 体：读完再答，连接上不留没消费的数据。
+        await readJsonBody(req)
+        sendJson(res, 200, catalog.envelope())
+      },
+    }), 'llm-discovery: catalog endpoint')
+    scope.effect(() => webServer.register({
+      kind: 'exact',
+      path: CATALOG_STATUS_PATH,
+      handler: async (req, res) => {
+        if (rejectUnauthorized(connection, req, res)) return
+        const payload = await readJsonBody(req) as { refresh?: unknown } | undefined
+        // 刷新失败保留旧快照：status() 自己带着上次的错误。
+        if (payload?.refresh === true) await catalog.refresh()
+        sendJson(res, 200, catalog.status())
+      },
+    }), 'llm-discovery: catalog status endpoint')
   }
 
   ctx.inject(['connection', 'webServer'], serve)

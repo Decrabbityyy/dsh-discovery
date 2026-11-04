@@ -8,7 +8,7 @@ import type { ReactNode } from 'react'
 import type { LlmDiscoveredModel } from '@deepseek-ai/dsh-api-remotes/client'
 import type { ProviderDirectoryEntry } from '@deepseek-ai/dsh-client-ui-settings-models/client'
 import { ProviderModelsCard } from '../src/client/ProviderModelsDialog.tsx'
-import { UI_CATALOG_PATH } from '../src/client/discovery.ts'
+import { CATALOG_PATH } from '../src/client/discovery.ts'
 import type { DiscoveryApi, DiscoveryResponse } from '../src/client/discovery.ts'
 import { resetCatalogCache } from '../src/client/catalogStore.ts'
 import { stubEndpoints } from './support/endpoints.ts'
@@ -89,7 +89,7 @@ function scripted(options: {
     credentials: { set: vi.fn(() => Promise.resolve(ok({}))) },
   } as unknown as DiscoveryApi
   const fetchMock = stubEndpoints({
-    [UI_CATALOG_PATH]: () => ({ body: options.envelope ?? ENVELOPE }),
+    [CATALOG_PATH]: () => ({ body: options.envelope ?? ENVELOPE }),
   })
   return { api, discover, mutate, fetchMock }
 }

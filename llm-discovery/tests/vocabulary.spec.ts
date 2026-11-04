@@ -10,8 +10,8 @@ import {
   PI_AI_NS,
   ROUTE_PROTOCOLS,
   THINKING_LEVELS,
-  UI_CATALOG_PATH,
-  UI_CATALOG_STATUS_PATH,
+  CATALOG_PATH,
+  CATALOG_STATUS_PATH,
   catalogEnvelope,
   catalogKeyCandidates,
   catalogKeyIndexOf,
@@ -328,8 +328,8 @@ describe('parseModelFacts', () => {
 describe('browser endpoints', () => {
   it('pins the plugin routes the browser POSTs to', () => {
     expect(DISCOVERY_MODELS_PATH).toBe('/llm-discovery/models')
-    expect(UI_CATALOG_PATH).toBe('/ui-settings-discovery/catalog')
-    expect(UI_CATALOG_STATUS_PATH).toBe('/ui-settings-discovery/catalog/status')
+    expect(CATALOG_PATH).toBe('/llm-discovery/catalog')
+    expect(CATALOG_STATUS_PATH).toBe('/llm-discovery/catalog/status')
     expect(DYNAMIC_ROUTES_PATH).toBe('/llm-dynamic-provider/routes')
     expect(DYNAMIC_PROBE_PATH).toBe('/llm-dynamic-provider/probe')
   })

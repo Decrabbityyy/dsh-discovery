@@ -3,7 +3,7 @@
  */
 
 import { useEffect, useState } from 'react'
-import { catalogIndexOf, mergeCatalogEnvelopes, UI_CATALOG_PATH } from './discovery.ts'
+import { catalogIndexOf, mergeCatalogEnvelopes, CATALOG_PATH } from './discovery.ts'
 import type { CatalogIndex, CatalogTables } from './discovery.ts'
 import { postJson } from './api.ts'
 
@@ -20,7 +20,7 @@ let pending: Promise<CatalogSnapshot> | undefined
 /** 抓一次目录并建索引；同一页面会话内共用同一份。 */
 export function loadCatalog(): Promise<CatalogSnapshot> {
   if (snapshot !== undefined) return Promise.resolve(snapshot)
-  pending ??= postJson<unknown>(UI_CATALOG_PATH)
+  pending ??= postJson<unknown>(CATALOG_PATH)
     .then((body) => {
       const envelope = mergeCatalogEnvelopes([body])
       const tables: CatalogTables = {

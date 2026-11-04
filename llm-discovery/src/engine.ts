@@ -12,7 +12,7 @@ export { MODELS_DEV_URL, normalizeLevel, normalizeModelName, parseCatalog, parse
 export type { ModelFacts } from './catalog/models-dev.ts'
 export {
   CATALOG_SERVICE, CREDENTIAL_REF_PATTERN, DISCOVERY_MODELS_PATH, DISCOVERY_NS, DYNAMIC_NS, DYNAMIC_PROBE_PATH, DYNAMIC_ROUTES_PATH,
-  PI_AI_NS, ROUTE_PATTERN, ROUTE_PROTOCOLS, THINKING_LEVELS, UI_CATALOG_PATH, UI_CATALOG_STATUS_PATH,
+  PI_AI_NS, ROUTE_PATTERN, ROUTE_PROTOCOLS, THINKING_LEVELS, CATALOG_PATH, CATALOG_STATUS_PATH,
   catalogEnvelope, catalogKeyCandidates, catalogKeyIndexOf, deriveKeyRef, endpointInputModalities, endpointReasoningEfforts,
   mergeCatalogEnvelopes, messageOf, readJsonBody, reasoningEffortsOf, rejectUnauthorized, resolveCatalogKey, sendError, sendJson,
 } from './vocabulary.ts'

@@ -70,6 +70,8 @@ dsh --profile web --dump-config
 
 思考档位与图片支持回给设置页走的是本插件的 `POST /llm-discovery/models` 路由：请求体 `{ baseURL, api?, apiKey? }`，应答 `{ models: [...] }`，每条带 `reasoningEfforts` 与 `inputModalities`。这条路由进门前先过 `connection.requestRejection`——会话 cookie 与 Host/Origin 围栏不过就直接 401/403，handler 一行都不执行；没有 connection 服务的部署不注册它。宿主自己的 `llm.discoverModels` 仍只回契约里的五格，不经过这条路由的调用方（比如别的插件在进程内直接调）照旧拿不到档位。
 
+目录与目录状态也由本插件交给页面（它持有这份目录）：`POST /llm-discovery/catalog` 回整份目录，`POST /llm-discovery/catalog/status` 回条数、来源与刷新时刻，`{ refresh: true }` 时先重新读一次。设置页插件本身只剩浏览器半边，不注册任何端点。
+
 ## 可选配置
 
 默认配置适合大多数用户。需要调整超时、响应大小或关闭某类探测时，在 profile 的 `cordis.patch.yml` 中配置：

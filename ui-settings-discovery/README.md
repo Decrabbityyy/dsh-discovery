@@ -6,11 +6,11 @@
 
 *探测一个本地端点后，结果表按 models.dev 目录补全名称、上下文窗口、最大输出、模态与思考档位；「匹配目录」用于目录里没有的变体 id。*
 
-本插件依赖 [`dsh-llm-discovery`](../llm-discovery/README.md) 提供的 models.dev 目录服务。没装它时本插件的宿主半边不会激活，页面读不到目录；装上它之后才有「探测与采纳」与「模型目录」这两页。再装 [`dsh-llm-dynamic-provider`](../llm-dynamic-provider/README.md)，才会多出「动态路由」这一页。
+本插件依赖 [`dsh-llm-discovery`](../llm-discovery/README.md) 提供的 models.dev 目录服务。没装它时页面读不到目录；装上它之后才有「探测与采纳」与「模型目录」这两页。再装 [`dsh-llm-dynamic-provider`](../llm-dynamic-provider/README.md)，才会多出「动态路由」这一页。
 
 页面读 Host 的插件清单来决定显示哪些页：宿主插件已启用且成功加载，对应的页才出现。这只是插件状态读取，不是模型端点探测；用户不需要配置或访问任何特殊地址，只需在实际探测时填写真实的 `baseURL`。
 
-插件自身的 Host 半边把目录服务的结果交给浏览器半边：`POST /ui-settings-discovery/catalog` 回答整份目录（思考档位、输入/输出模态、名称与容量），`POST /ui-settings-discovery/catalog/status` 回答目录状态（`{ refresh: true }` 会重新读取目录）。两条路由进门前先过 `connection.requestRejection`（会话 cookie + Host/Origin 围栏，未鉴权直接 401/403），没有 connection 服务的部署不注册，插件卸载时随之撤销。浏览器半边在同一页面会话里只抓一次目录，「模型发现」页与「模型与选项」弹窗共用它。
+这个包只有浏览器半边：它不再自己注册 HTTP 端点。目录与目录状态由 `dsh-llm-discovery` 在 `POST /llm-discovery/catalog` 与 `POST /llm-discovery/catalog/status` 上提供（进门前过 `connection.requestRejection`，未鉴权直接 401/403）。浏览器半边在同一页面会话里只抓一次目录，「模型发现」页与「模型与选项」弹窗共用它。
 
 探测走 `dsh-llm-discovery` 的带鉴权路由 `POST /llm-discovery/models`，回复里带端点自报的思考档位（`reasoningEfforts`）与图片支持（`inputModalities`）：结果表与采纳写入都以它们为准，端点没报才用目录条目。
 
@@ -147,7 +147,7 @@ dsh --profile web --dump-config
 
 页面从 models.dev 补齐这些信息，打开页面时抓一次。模型不在目录里（自建端点的私有模型名、目录还没收录的新模型）或目录不可用（网络不通）时这一列就是空的；变体 id 点「匹配目录」指定基座条目即可，详见上一节。
 
-端点自己在模型清单里报了思考档位（`reasoning_supported_efforts`，聚合代理常见）时这一列不依赖目录：探测通道直接把它带回页面。仍为空时先确认 `dsh-llm-discovery` 已启用（这条通道由它的宿主半边注册）。
+端点自己在模型清单里报了思考档位（`reasoning_supported_efforts`，聚合代理常见）时这一列不依赖目录：探测路由直接把它带回页面。仍为空时先确认 `dsh-llm-discovery` 已启用（这条路由由它注册）。
 
 ### 其他页面刚修改的配置没有立即出现
 

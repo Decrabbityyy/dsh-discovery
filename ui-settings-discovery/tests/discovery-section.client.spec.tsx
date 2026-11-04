@@ -4,7 +4,7 @@ import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testi
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Mock } from 'vitest'
 import type { DiscoveredRow, DiscoveryApi, DiscoveryResponse } from '../src/client/discovery.ts'
-import { DISCOVERY_MODELS_PATH, DYNAMIC_PROBE_PATH, UI_CATALOG_PATH, UI_CATALOG_STATUS_PATH } from '../src/client/discovery.ts'
+import { DISCOVERY_MODELS_PATH, DYNAMIC_PROBE_PATH, CATALOG_PATH, CATALOG_STATUS_PATH } from '../src/client/discovery.ts'
 import { DiscoverySection } from '../src/client/DiscoverySection.tsx'
 import { resetCatalogCache } from '../src/client/catalogStore.ts'
 import { CUSTOM_PRESET } from '../src/client/presets.ts'
@@ -38,8 +38,8 @@ function stubCatalog(
 /** 同上，但目录那条路由答什么由用例决定（比如一个不是信封的对象）。 */
 function stubCatalogValue(value: unknown): ReturnType<typeof vi.fn> {
   return stubEndpoints({
-    [UI_CATALOG_PATH]: () => ({ body: value }),
-    [UI_CATALOG_STATUS_PATH]: () => ({ body: { entries: 0, refreshedAt: null, source: 'storage' } }),
+    [CATALOG_PATH]: () => ({ body: value }),
+    [CATALOG_STATUS_PATH]: () => ({ body: { entries: 0, refreshedAt: null, source: 'storage' } }),
     [DYNAMIC_PROBE_PATH]: () => ({ body: { routes: 0 } }),
     [DISCOVERY_MODELS_PATH]: (payload) => {
       probePayloads.push(payload)
@@ -199,7 +199,7 @@ describe('DiscoverySection rendering', () => {
     await renderLoaded(scriptedFace().api)
     await waitFor(() => { expect(fetchMock).toHaveBeenCalled() })
     // 没切到「模型目录」那一页，所以只有 section 自己那一读。
-    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([UI_CATALOG_PATH])
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([CATALOG_PATH])
   })
 
   it('carries the 模型目录 tab, with no interval field until a form is injected', async () => {
@@ -209,7 +209,7 @@ describe('DiscoverySection rendering', () => {
     fireEvent.click(await screen.findByRole('tab', { name: '模型目录' }))
     await waitFor(() => { expect(screen.getByText('声明路由')).toBeDefined() })
     expect(screen.getByRole('button', { name: '刷新目录与路由' })).toBeDefined()
-    expect(fetchMock.mock.calls.some(([url]) => url === UI_CATALOG_STATUS_PATH)).toBe(true)
+    expect(fetchMock.mock.calls.some(([url]) => url === CATALOG_STATUS_PATH)).toBe(true)
     // 刷新间隔要设置表单；这里没注入，所以那一栏不出现，目录状态照旧。
     expect(screen.queryByLabelText('目录自动刷新间隔（分钟）')).toBeNull()
   })

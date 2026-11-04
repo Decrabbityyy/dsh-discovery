@@ -2,14 +2,14 @@ import type { LlmDiscoveredModel, LlmModelDiscoveryRequest, RpcResponse } from '
 import {
   catalogKeyCandidates, catalogKeyIndexOf, CREDENTIAL_REF_PATTERN, DISCOVERY_MODELS_PATH, DISCOVERY_NS, DYNAMIC_NS,
   DYNAMIC_PROBE_PATH, DYNAMIC_ROUTES_PATH, mergeCatalogEnvelopes, PI_AI_NS, ROUTE_PATTERN, resolveCatalogKey,
-  UI_CATALOG_PATH, UI_CATALOG_STATUS_PATH, deriveKeyRef, messageOf,
+  CATALOG_PATH, CATALOG_STATUS_PATH, deriveKeyRef, messageOf,
 } from 'dsh-llm-discovery/vocabulary'
 import type { CatalogEnvelope, CatalogKeyIndex, EndpointReasoning, ModelModality } from 'dsh-llm-discovery/vocabulary'
 import { reasoningEffortsOf } from './presets.ts'
 
 export {
   catalogKeyCandidates, CREDENTIAL_REF_PATTERN, DISCOVERY_MODELS_PATH, DISCOVERY_NS, DYNAMIC_NS, DYNAMIC_PROBE_PATH,
-  DYNAMIC_ROUTES_PATH, mergeCatalogEnvelopes, PI_AI_NS, ROUTE_PATTERN, UI_CATALOG_PATH, UI_CATALOG_STATUS_PATH, deriveKeyRef, messageOf,
+  DYNAMIC_ROUTES_PATH, mergeCatalogEnvelopes, PI_AI_NS, ROUTE_PATTERN, CATALOG_PATH, CATALOG_STATUS_PATH, deriveKeyRef, messageOf,
 }
 export type { CatalogEnvelope }
 export type { DiscoverySettingsSection } from 'dsh-llm-discovery/vocabulary'

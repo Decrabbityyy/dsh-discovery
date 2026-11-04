@@ -4,7 +4,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ConfigForm, ConfigFormSnapshot } from '@deepseek-ai/dsh-client-ui-settings/client'
-import { DYNAMIC_PROBE_PATH, UI_CATALOG_STATUS_PATH } from 'dsh-llm-discovery/vocabulary'
+import { DYNAMIC_PROBE_PATH, CATALOG_STATUS_PATH } from 'dsh-llm-discovery/vocabulary'
 import { ModelCatalogPanel } from '../src/client/ModelCatalogPanel.tsx'
 import type { DiscoverySettingsSection } from '../src/client/discovery.ts'
 import { stubEndpoints } from './support/endpoints.ts'
@@ -22,7 +22,7 @@ const refreshed = (payload: unknown): boolean => (payload as { refresh?: unknown
 /** 默认：目录状态来自 catalog 端点，声明路由来自 probe 端点。 */
 function both(status: { catalog?: unknown; routes?: unknown } = {}): ReturnType<typeof stubEndpoints> {
   return stubEndpoints({
-    [UI_CATALOG_STATUS_PATH]: () => ({ body: status.catalog ?? CATALOG }),
+    [CATALOG_STATUS_PATH]: () => ({ body: status.catalog ?? CATALOG }),
     [DYNAMIC_PROBE_PATH]: () => ({ body: status.routes ?? { routes: 2 } }),
   })
 }
@@ -38,7 +38,7 @@ describe('model catalog block', () => {
     expect(screen.getByLabelText('模型目录')).toBeDefined()
     await waitFor(() => { expect(screen.getByText(/1891 条 · .*刷新 · 来源 本次启动联网获取/)).toBeDefined() })
     expect(screen.getByText('2 条')).toBeDefined()
-    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([UI_CATALOG_STATUS_PATH, DYNAMIC_PROBE_PATH])
+    expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([CATALOG_STATUS_PATH, DYNAMIC_PROBE_PATH])
     expect(refreshButton().disabled).toBe(false)
   })
 
@@ -50,7 +50,7 @@ describe('model catalog block', () => {
 
   it('refreshes both sources and reports every route it probed', async () => {
     stubEndpoints({
-      [UI_CATALOG_STATUS_PATH]: () => ({ body: CATALOG }),
+      [CATALOG_STATUS_PATH]: () => ({ body: CATALOG }),
       [DYNAMIC_PROBE_PATH]: (payload) => ({
         body: refreshed(payload)
           ? {
@@ -73,7 +73,7 @@ describe('model catalog block', () => {
   })
 
   it('keeps the catalog row when the dynamic plugin is not composed here', async () => {
-    stubEndpoints({ [UI_CATALOG_STATUS_PATH]: () => ({ body: CATALOG }) })
+    stubEndpoints({ [CATALOG_STATUS_PATH]: () => ({ body: CATALOG }) })
     render(<ModelCatalogPanel />)
     await waitFor(() => { expect(screen.getByText('未安装 dsh-llm-dynamic-provider')).toBeDefined() })
     expect(screen.getByText(/1891 条/)).toBeDefined()
@@ -88,7 +88,7 @@ describe('model catalog block', () => {
 
   it('reports a refused catalog refresh without losing the status it had', async () => {
     stubEndpoints({
-      [UI_CATALOG_STATUS_PATH]: (payload) => (refreshed(payload)
+      [CATALOG_STATUS_PATH]: (payload) => (refreshed(payload)
         ? { status: 500, body: { error: '目录刷新失败' } }
         : { body: CATALOG }),
       [DYNAMIC_PROBE_PATH]: () => ({ body: { routes: 2 } }),
@@ -103,7 +103,7 @@ describe('model catalog block', () => {
 
   it('reports a failed catalog load and no declared routes', async () => {
     stubEndpoints({
-      [UI_CATALOG_STATUS_PATH]: () => ({ body: { entries: 0, refreshedAt: null, error: 'offline' } }),
+      [CATALOG_STATUS_PATH]: () => ({ body: { entries: 0, refreshedAt: null, error: 'offline' } }),
       [DYNAMIC_PROBE_PATH]: (payload) => ({ body: refreshed(payload) ? { routes: 0, probes: [] } : { routes: 0 } }),
     })
     render(<ModelCatalogPanel />)
@@ -119,7 +119,7 @@ describe('model catalog block', () => {
     try {
       let entries = 10
       const fetchMock = stubEndpoints({
-        [UI_CATALOG_STATUS_PATH]: () => ({
+        [CATALOG_STATUS_PATH]: () => ({
           body: {
             entries,
             refreshedAt: Date.now(),
@@ -168,7 +168,7 @@ describe('model catalog block', () => {
     vi.useFakeTimers()
     try {
       const fetchMock = stubEndpoints({
-        [UI_CATALOG_STATUS_PATH]: () => ({
+        [CATALOG_STATUS_PATH]: () => ({
           body: { entries: 10, refreshedAt: Date.now(), source: 'storage', nextRefreshAt: Date.now() + 60_000 },
         }),
         [DYNAMIC_PROBE_PATH]: () => ({ body: { routes: 1 } }),

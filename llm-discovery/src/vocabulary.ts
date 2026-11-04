@@ -148,8 +148,8 @@ export function messageOf(error: unknown): string {
 
 /** 浏览器面端点：插件自己注册路由，但进门前用 connection 的会话/来源校验，不再是被绕过的裸路由。 */
 export const DISCOVERY_MODELS_PATH = '/llm-discovery/models'
-export const UI_CATALOG_PATH = '/ui-settings-discovery/catalog'
-export const UI_CATALOG_STATUS_PATH = '/ui-settings-discovery/catalog/status'
+export const CATALOG_PATH = '/llm-discovery/catalog'
+export const CATALOG_STATUS_PATH = '/llm-discovery/catalog/status'
 export const DYNAMIC_ROUTES_PATH = '/llm-dynamic-provider/routes'
 export const DYNAMIC_PROBE_PATH = '/llm-dynamic-provider/probe'
 

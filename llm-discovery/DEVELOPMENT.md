@@ -7,7 +7,7 @@
 `dsh-llm-discovery` 是这三个包里的底座，另外两个包都依赖它：
 
 - `dsh-llm-dynamic-provider`（宿主侧）用它的探测引擎与 `./vocabulary` 里的目录解析规则；
-- `dsh-client-ui-settings-discovery`（浏览器侧）用它的 `./vocabulary` 与 `./catalog/models-dev`，并在宿主半边消费它的目录服务。
+- `dsh-client-ui-settings-discovery`（只有浏览器侧）用它的 `./vocabulary` 与 `./catalog/models-dev`；目录与状态由本插件注册的路由交给页面。
 
 它自己也是插件：注册命名空间 `llm-discovery` 的模型探测 offer，并启动 models.dev 目录服务。
 
@@ -59,7 +59,15 @@ tests/
 
 一条结果除了宿主契约的字段，还可以带 `reasoningEfforts`（`DiscoveredModel`）：端点的 `reasoning_supported_efforts`（变体 `supported_reasoning_efforts`、`reasoning_efforts`）由 `endpointReasoningEfforts()` 读成 pi-ai 的档位形状（`none` → `off` → `null`）；`supports_images`（变体 `supports_vision`、`supports_image_input`，只认布尔值）由 `endpointInputModalities()` 读成契约里的 `inputModalities`。`enrichModels` 与 `enrichModelsFromCatalog` 只补端点没披露的字段，这两格原样带过。
 
-宿主 `llm.discoverModels` 会把回复投影成契约里的五个字段，`reasoningEfforts` 过不去。所以 `apply()` 另外在 connection 的鉴权通道上注册一条 `POST /dsh-discovery/models`（`DISCOVERY_RPC_CHANNEL` + `RPC_ENDPOINTS.models`）：handler 走同一个 `discoverEndpoint`，把带档位的行原样回给设置页。注册用 `ctx.get('connection')` + `ctx.inject(['connection'], serve)`，没有 connection 服务的部署（比如纯 CLI）只是没有这条通道。用例见 `tests/probe-channel.spec.ts`。
+宿主 `llm.discoverModels` 会把回复投影成契约里的五个字段，`reasoningEfforts` 过不去。所以 `apply()` 自己注册带鉴权的浏览器面路由（`ctx.inject(['connection', 'webServer'], serve)`，每条 handler 第一行 `rejectUnauthorized`，没有 connection 的部署就不注册）：
+
+| 路径 | 内容 |
+|---|---|
+| `POST /llm-discovery/models` | 走同一个 `discoverEndpoint`，把带档位的行原样回给设置页 |
+| `POST /llm-discovery/catalog` | `catalog.envelope()` |
+| `POST /llm-discovery/catalog/status` | `catalog.status()`，`{ refresh: true }` 时先 `catalog.refresh()` |
+
+前两条属于本插件的能力（目录是它的服务、探测只有它有引擎），所以不放在 UI 插件里。用例见 `tests/probe-route.spec.ts` 与 `tests/catalog-route.spec.ts`。
 
 ## 目录服务
 

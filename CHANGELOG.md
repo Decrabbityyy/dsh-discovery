@@ -8,7 +8,8 @@
 
 ### 破坏性变更
 
-- **三处浏览器面端点现在都先过鉴权。** 之前 `/ui-settings-discovery/catalog`、`/ui-settings-discovery/catalog/status`、`/llm-dynamic-provider/routes`、`/llm-dynamic-provider/probe` 是裸 HTTP 路由（任何能打开这个端口的人都能读目录、写路由、让宿主去探测）。现在每条路由进门前先调 `connection.requestRejection(request)`：没有会话 cookie 或来源不被信任时直接 401/403，handler 一行都不会执行。路径本身不变，但调用方必须带浏览器会话（`GET` 那半边也改成了 `POST`，见下）。
+- **浏览器面端点现在都先过鉴权。** 之前 `/ui-settings-discovery/catalog`、`/ui-settings-discovery/catalog/status`、`/llm-dynamic-provider/routes`、`/llm-dynamic-provider/probe` 是裸 HTTP 路由（任何能打开这个端口的人都能读目录、写路由、让宿主去探测）。现在每条路由进门前先调 `connection.requestRejection(request)`：没有会话 cookie 或来源不被信任时直接 401/403，handler 一行都不会执行。调用方必须带浏览器会话（`GET` 那半边也改成了 `POST`）。
+- **目录两条路由改由 `dsh-llm-discovery` 提供，路径随之变成 `/llm-discovery/catalog` 与 `/llm-discovery/catalog/status`。** 目录服务本来就归它所有，设置页插件不该自己注册 HTTP 端点；那个包的宿主入口现在只剩一个 Loader row，页面照旧从同一份目录读数据。
   - 顺带记录一条宿主限制：`connection.rpc.handle(...)`（插件自定义 RPC 通道）在插件侧不可用——它内部拿 connection 服务自己 fiber 的 ctx 去访问 `webServer`（那个 fiber 只 inject 了 `credentials`），任何插件调用都会抛 `cannot get property "webServer" without inject`。可用的鉴权面是 `requestRejection` / `fetch.register`，本次走前者。
 
 ### 新增

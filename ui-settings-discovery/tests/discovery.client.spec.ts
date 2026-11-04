@@ -6,7 +6,7 @@ import {
   DISCOVERY_MODELS_PATH, DISCOVERY_NS, DISCOVERY_PLUGIN, DYNAMIC_PLUGIN, DYNAMIC_ROUTES_PATH, entryId,
   isActivePlugin, levelsToWrite, matchCatalogEntry, matchesPickerQuery,
   messageOf, modelDeclaration, parsePickerQuery,
-  PI_AI_NS, providerProfileOf, ROUTE_PATTERN, UI_CATALOG_PATH, UI_CATALOG_STATUS_PATH,
+  PI_AI_NS, providerProfileOf, ROUTE_PATTERN, CATALOG_PATH, CATALOG_STATUS_PATH,
 } from '../src/client/discovery.ts'
 import type { CatalogEntry } from '../src/client/discovery.ts'
 import { formatCapacity, formatCapacityPair, levelMarks, orderedLevels } from '../src/client/format.ts'
@@ -57,8 +57,8 @@ describe('messageOf', () => {
 describe('browser endpoints', () => {
   it('pins the plugin routes the browser POSTs to', () => {
     expect(DISCOVERY_MODELS_PATH).toBe('/llm-discovery/models')
-    expect(UI_CATALOG_PATH).toBe('/ui-settings-discovery/catalog')
-    expect(UI_CATALOG_STATUS_PATH).toBe('/ui-settings-discovery/catalog/status')
+    expect(CATALOG_PATH).toBe('/llm-discovery/catalog')
+    expect(CATALOG_STATUS_PATH).toBe('/llm-discovery/catalog/status')
     expect(DYNAMIC_ROUTES_PATH).toBe('/llm-dynamic-provider/routes')
   })
 })

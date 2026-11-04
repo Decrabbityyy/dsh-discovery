@@ -8,7 +8,7 @@
 import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { ConfigForm } from '@deepseek-ai/dsh-client-ui-settings/client'
-import { DYNAMIC_PROBE_PATH, messageOf, UI_CATALOG_STATUS_PATH } from './discovery.ts'
+import { DYNAMIC_PROBE_PATH, messageOf, CATALOG_STATUS_PATH } from './discovery.ts'
 import type { CatalogStatus, DiscoverySettingsSection, RouteProbe, RouteStatus } from './discovery.ts'
 import { HttpError, postJson } from './api.ts'
 import styles from './styles.module.css'
@@ -64,7 +64,7 @@ export function ModelCatalogPanel(props: ModelCatalogPanelProps = {}): ReactNode
   /** 读一次两个来源；首次挂载、定时到点与改完设置共用，成功时把上一次的错误清掉。 */
   const read = async (stopped: () => boolean): Promise<CatalogStatus | undefined> => {
     const [catalog, dynamic] = await Promise.allSettled([
-      readEndpoint<CatalogStatus>(UI_CATALOG_STATUS_PATH, '目录端点不可用'),
+      readEndpoint<CatalogStatus>(CATALOG_STATUS_PATH, '目录端点不可用'),
       readEndpoint<RouteStatus>(DYNAMIC_PROBE_PATH, '未安装 dsh-llm-dynamic-provider'),
     ])
     if (stopped()) return undefined
@@ -111,7 +111,7 @@ export function ModelCatalogPanel(props: ModelCatalogPanelProps = {}): ReactNode
     setRouteError(undefined)
     setProbes(undefined)
     const [catalog, dynamic] = await Promise.allSettled([
-      readEndpoint<CatalogStatus>(UI_CATALOG_STATUS_PATH, '目录端点不可用', { refresh: true }),
+      readEndpoint<CatalogStatus>(CATALOG_STATUS_PATH, '目录端点不可用', { refresh: true }),
       readEndpoint<RouteStatus>(DYNAMIC_PROBE_PATH, '未安装 dsh-llm-dynamic-provider', { refresh: true }),
     ])
     if (catalog.status === 'fulfilled') setFacts(catalog.value)

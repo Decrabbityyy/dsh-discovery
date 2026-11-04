@@ -4,7 +4,7 @@
 
 ## 两半
 
-- 宿主半边把目录服务的结果交给浏览器半边：自己注册 `POST /ui-settings-discovery/catalog`（整份目录）与 `POST /ui-settings-discovery/catalog/status`（状态与刷新），每条进门前先 `rejectUnauthorized(connection, req, res)`——`connection.requestRejection` 不过就 401/403，handler 不执行。注册用 `ctx.inject(['connection', 'webServer'], serve)`，没有 connection 服务时不注册，随 fiber 撤销。
+- 这个包只有浏览器半边：宿主入口 `src/index.ts` 只占一个 Loader row，不注册任何端点。目录与目录状态由 `dsh-llm-discovery` 在 `POST /llm-discovery/catalog`、`POST /llm-discovery/catalog/status` 上提供（进门前 `rejectUnauthorized`，未鉴权 401/403）。
 - 探测走 `dsh-llm-discovery` 的 `POST /llm-discovery/models`（`DISCOVERY_MODELS_PATH`，同样先过 `requestRejection`），所以端点自报的 `reasoningEfforts`/`inputModalities` 能到页面；宿主自己的 `llm.discoverModels` 会把回复投影成契约五格，档位过不去。
 - 浏览器半边只挂当前那一页；同一页面会话里只抓一次目录，「模型发现」页与「模型与选项」弹窗共用它。
 
