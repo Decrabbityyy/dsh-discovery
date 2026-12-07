@@ -1,0 +1,72 @@
+name: DSH compatibility watch
+
+# Poll the npm dist-tags this repo supports once a day. A new @deepseek-ai/dsh
+# release is tested against the plugin sources, the host declarations, the
+# host's runtime exports, and the built entries' import graph; a break turns
+# this workflow red.
+on:
+  schedule:
+    # 09:00 Asia/Singapore; GitHub cron is UTC.
+    - cron: '0 1 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: compat-watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    name: dsh ${{ matrix.channel }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        channel: [latest, next, alpha]
+    steps:
+      - uses: actions/checkout@v6
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 11.21.0
+          run_install: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24.15.0'
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+
+      - name: Resolve the channel version
+        id: version
+        run: |
+          version="$(npm view "@deepseek-ai/dsh@${{ matrix.channel }}" version)"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "testing @deepseek-ai/dsh@$version (${{ matrix.channel }})"
+
+      - name: Cache the host closure
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: .compat/hosts/${{ matrix.channel }}
+          key: dsh-host-${{ matrix.channel }}-${{ steps.version.outputs.version }}
+
+      - name: Install the host closure
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          npm install --prefix ".compat/hosts/${{ matrix.channel }}" \
+            --ignore-scripts --no-audit --no-fund \
+            "@deepseek-ai/dsh@${{ steps.version.outputs.version }}"
+
+      - name: Install the workspace
+        run: pnpm install --frozen-lockfile
+
+      - name: Build the plugins
+        run: pnpm -r run build
+
+      - name: Compatibility gate
+        run: node scripts/compat/check.mjs --host ".compat/hosts/${{ matrix.channel }}" --require-host
+
+      - name: Runtime smoke
+        run: node scripts/compat/host-smoke.mjs --host ".compat/hosts/${{ matrix.channel }}"

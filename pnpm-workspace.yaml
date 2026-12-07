@@ -8,7 +8,7 @@ packages:
 # graph, so no Harness checkout is needed to build or test. Peers stay declared
 # (the host injects these modules at runtime) but are NOT auto-installed: each
 # package pins the compile-time copy it builds against in devDependencies —
-# 0.2.0-rc.2, one of the two host lines the peer ranges accept.
+# 0.2.2-rc.5, the npm latest line the peer ranges accept.
 autoInstallPeers: false
 
 # Pure-JS transitive dependencies of pi-ai; neither needs its install script.
