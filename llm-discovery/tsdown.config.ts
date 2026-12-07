@@ -9,7 +9,6 @@ export default defineConfig({
     'src/loader-config.ts',
     'src/vocabulary.ts',
     'src/catalog/models-dev.ts',
-    'src/invariant.ts',
   ],
   outDir: 'lib',
   format: ['esm'],

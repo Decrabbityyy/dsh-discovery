@@ -1,4 +1,6 @@
 export { DISCOVERY_NAMESPACE, discoverEndpoint } from './engine/discover.ts'
+export { assertUsableApiKey, normalizeApiKey } from './engine/api-key.ts'
+export type { ApiKeyProblem } from './engine/api-key.ts'
 export { Config, resolveDiscoveryConfig } from './engine/config.ts'
 export type { EngineSwitches, ResolvedDiscoveryConfig } from './engine/config.ts'
 export { discoveryEngines } from './engine/engines.ts'

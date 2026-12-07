@@ -25,7 +25,7 @@ async function boot(): Promise<Context> {
 
 const LISTING = {
   data: [
-    { id: 'deepseek-v4-flash' },
+    { id: 'anthropic.claude-fable-5' },
     { id: 'acme-x', context_window: 4096, max_output_tokens: 1024 },
   ],
 }
@@ -45,9 +45,9 @@ describe('discoverDynamicProviders', () => {
     const models = gw?.piProvider.getModels() ?? []
     // Catalog-known id carries enrichment + reasoning; endpoint-only id keeps
     // its endpoint capacities with no guessed reasoning.
-    expect(models.map(model => model.id)).toEqual(['deepseek-v4-flash', 'acme-x'])
+    expect(models.map(model => model.id)).toEqual(['anthropic.claude-fable-5', 'acme-x'])
     const flash = models[0]!
-    expect(flash.name).toBe('DeepSeek V4 Flash')
+    expect(flash.name).toBe('Claude Fable 5')
     expect(flash.contextWindow).toBe(1_000_000)
     expect(flash.reasoning).toBe(true)
     const acme = models[1]!

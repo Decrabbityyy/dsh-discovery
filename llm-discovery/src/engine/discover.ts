@@ -1,5 +1,6 @@
-import { INVALID_CREDENTIAL_CODE, LlmError, normalizeApiKey } from '@deepseek-ai/dsh-llm'
+import { INVALID_CREDENTIAL_CODE, LlmError } from '@deepseek-ai/dsh-llm'
 import type { LlmModelDiscoveryOperation } from '@deepseek-ai/dsh-llm'
+import { normalizeApiKey } from './api-key.ts'
 import type { ResolvedDiscoveryConfig } from './config.ts'
 import { discoveryEngines } from './engines.ts'
 import type { DiscoveredModel } from './engines.ts'

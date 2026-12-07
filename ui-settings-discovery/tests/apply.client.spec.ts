@@ -30,7 +30,6 @@ type Slots = InstanceType<typeof SlotRegistry>
 
 import { Context } from '@deepseek-ai/cordis'
 import { describe, expect, it } from 'vitest'
-import { resolveSlotLabel } from '@deepseek-ai/dsh-client-ui-slots'
 import { apply, inject, SECTION_ID } from 'dsh-client-ui-settings-discovery/client'
 import { DiscoverySection } from '../src/client/DiscoverySection.tsx'
 import { ProviderModelsCard } from '../src/client/ProviderModelsDialog.tsx'
@@ -102,7 +101,8 @@ describe('ui-settings-discovery apply', () => {
     const entry = before.slots.entries('settings.section')[0]!
     expect(entry.component).toBe(DiscoverySection)
     expect(entry.options).toMatchObject({ id: SECTION_ID, order: 20 })
-    expect(resolveSlotLabel(entry.options.label)).toBe('模型发现')
+    const label = entry.options.label
+    expect(typeof label === 'function' ? label() : label).toBe('模型发现')
     const injected = (
       entry.inject as unknown as () => import('../src/client/DiscoverySection.tsx').DiscoverySectionInjected
     )()
@@ -171,7 +171,11 @@ describe('ui-settings-discovery apply', () => {
     expect(injected.api).toBeDefined()
     expect(injected.scope).toBeDefined()
     // 插件区不再有我们的一页。
-    expect(b.slots.entries('settings.plugins.tab')).toHaveLength(0)
+    // The slot itself is gone on the 0.2.3-alpha line, so name it without the
+    // compile-time slot union.
+    const entries = (key: string): unknown[] =>
+      (b.slots.entries as unknown as (slot: string) => unknown[])(key)
+    expect(entries('settings.plugins.tab')).toHaveLength(0)
     await fiber.dispose()
     await b.ctx.fiber.dispose()
   })

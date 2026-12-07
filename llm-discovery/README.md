@@ -18,7 +18,7 @@
 
 ## 安装
 
-要求 `dsh` 0.1.7-rc 或 0.2.0-rc 宿主线（更早的宿主请先升级，否则 peer 范围不接受）。从 npmjs 安装探测插件和设置页面：
+要求 `dsh` 0.1.7-rc、0.2.0-rc、0.2.2-rc 或 0.2.3-alpha 宿主线（更早的宿主请先升级，否则 peer 范围不接受）。从 npmjs 安装探测插件和设置页面：
 
 ```sh
 dsh plugin --profile web add dsh-llm-discovery

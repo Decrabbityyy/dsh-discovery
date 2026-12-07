@@ -209,7 +209,6 @@ function fakeScope(options: { minutes?: number; overridden?: boolean; writable?:
     user: options.overridden === true ? { catalogRefreshIntervalMinutes: options.minutes ?? 0 } : {},
     revision: 1,
     writable: options.writable ?? true,
-    mode: 'host',
   }
   const publish = (next: ConfigFormSnapshot<DiscoverySettingsSection>): void => {
     snapshot = next

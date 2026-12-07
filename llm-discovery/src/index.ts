@@ -52,8 +52,9 @@ export function apply(ctx: Context, config?: Config): void {
 
   // 结果里的 `reasoningEfforts` 是端点自报的档位；宿主 discoverModels 尚未透传它，
   // 目前只有本进程内的调用方（动态路由装配 pi-ai 模型）看得到。
-  ctx.llm.registerModelDiscovery(DISCOVERY_NAMESPACE, async (request) => {
-    const [raw] = await Promise.all([discoverEndpoint(request, resolved), catalog.ready()])
+  ctx.llm.registerModelDiscovery(DISCOVERY_NAMESPACE, async (request, signal) => {
+    const operation = { ...request, ...(signal === undefined ? {} : { signal }) }
+    const [raw] = await Promise.all([discoverEndpoint(operation, resolved), catalog.ready()])
     const bundled = resolved.enrichment ? enrichModels(raw) : [...raw]
     return resolved.enrichment ? enrichModelsFromCatalog(bundled, catalog) : bundled
   })

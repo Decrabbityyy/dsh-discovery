@@ -27,7 +27,7 @@ async function withServer(routes: RouteTable, run: (server: ProbeServer) => Prom
 describe('ollama engine', () => {
   it('discovers models with per-model context lengths and engine defaults', async () => {
     await withServer({
-      '/api/tags': { body: JSON.stringify({ models: [{ name: 'qwen3:8b' }, { name: 'deepseek-v4-flash' }, { details: {} }] }) },
+      '/api/tags': { body: JSON.stringify({ models: [{ name: 'qwen3:8b' }, { name: 'anthropic.claude-fable-5' }, { details: {} }] }) },
       '/api/show': (body: string) => (body.includes('qwen')
         ? { body: JSON.stringify({ model_info: { 'llama.context_length': 40960 } }) }
         : { body: JSON.stringify({ model_info: { 'llama.context_length': 'not-a-number', 'llama.rope': 1 } }) }),
@@ -37,7 +37,7 @@ describe('ollama engine', () => {
         { id: 'qwen3:8b', contextWindow: 40960 },
         // /api/show carries no context_length for this id: the engine default
         // applies, and enrichment fills name/maxTokens around it.
-        { id: 'deepseek-v4-flash', name: 'DeepSeek V4 Flash', contextWindow: 128_000, maxTokens: 384_000 },
+        { id: 'anthropic.claude-fable-5', name: 'Claude Fable 5', contextWindow: 128_000, maxTokens: 128_000 },
       ])
       expect(server.requests.map(request => `${request.method} ${request.path}`)).toEqual([
         'GET /api/tags',

@@ -18,7 +18,7 @@
 
 ## 安装
 
-要求：`dsh` 0.1.7-rc 或 0.2.0-rc 宿主线，并已创建目标 profile；设置页面仅适用于 Web profile。宿主仍在 0.1.5-rc 或更早时，先升级宿主，否则 peer 范围不接受这些插件。
+要求：`dsh` 0.1.7-rc、0.2.0-rc、0.2.2-rc 或 0.2.3-alpha 宿主线，并已创建目标 profile；设置页面仅适用于 Web profile。宿主仍在 0.1.5-rc 或更早时，先升级宿主，否则 peer 范围不接受这些插件。
 
 ```sh
 dsh plugin --profile web add dsh-llm-discovery dsh-client-ui-settings-discovery dsh-llm-dynamic-provider

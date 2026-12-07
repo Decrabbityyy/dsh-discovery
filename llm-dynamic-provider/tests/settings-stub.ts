@@ -23,7 +23,11 @@ export function formsStub(): { service: unknown; attach(fiber: Fiber): void } {
   return {
     attach(next: Fiber): void {
       fiber = next
-      routes = (next.config as { routes: VolatileRef<Routes> }).routes
+      // 4.1 keeps the raw config on `fiber.config`; the schema-resolved refs are
+      // the effective config the plugin was activated with.
+      routes = (next as unknown as {
+        _effectiveConfig: { routes: VolatileRef<Routes> }
+      })._effectiveConfig.routes
     },
     service: {
       mutate(_ns: string, ops: Ops): Promise<void> {

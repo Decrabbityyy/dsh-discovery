@@ -3,7 +3,7 @@ import { defineConfig } from 'tsdown'
 // The shared discovery primitives are inlined so the plugin tarball needs no
 // extra install; harness-side peers stay external and resolve from the installation.
 export default defineConfig({
-  entry: ['src/index.ts', 'src/invariant.ts'],
+  entry: ['src/index.ts'],
   outDir: 'lib',
   format: ['esm'],
   deps: {

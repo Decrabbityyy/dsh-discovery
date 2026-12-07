@@ -16,7 +16,6 @@
 ```
 src/
   index.ts              插件入口：注册探测 offer、启动目录服务
-  invariant.ts          向 invariants 服务注册本包的空伴生项
   loader-config.ts      Loader 拥有的插件配置：volatile 字段的点更通知与写设置用的 entry id
   vocabulary.ts         浏览器安全的常量、目录键解析与 SharedCatalog 契约
   engine.ts             宿主侧公开面，重新导出 engine/* 与 catalog/models-dev
@@ -43,7 +42,6 @@ tests/
 | `./loader-config` | volatile 配置的点更通知与写设置用的 Loader entry id | `dsh-llm-dynamic-provider` |
 | `./vocabulary` | 常量、协议清单、目录键解析、`SharedCatalog` 契约 | 两个插件（浏览器侧也内联它） |
 | `./catalog/models-dev` | models.dev 解析与 `ModelFacts` | 设置页 |
-| `./invariant` | 空的 invariant 伴生插件 | 宿主 Loader |
 
 ## 探测引擎
 
@@ -103,10 +101,12 @@ tsdown 的 `clean: false` 是刻意的：`lib/types` 由 `tsc -b` 写在同一�
 
 ## 依赖约定
 
-- `@deepseek-ai/dsh-*` 同时声明为 peer（运行时由宿主注入）与 devDependency（编译期钉一份）；`autoInstallPeers: false`，peer 不会自动安装。
-- peer 范围覆盖 0.1.7-rc 与 0.2.0-rc 两条宿主线：`^0.1.7-rc.1 || ^0.2.0-rc.2`。这两条线上的宿主要求 cordis `~4.0.4`，所以 peer 与编译期钉的都是 cordis `~4.0.4` / schemastery `^3.18.4`——只有一份 cordis 时，`declare module` 的服务增强才不会被劈成两半。
+- `@deepseek-ai/dsh-*` 同时声明为 peer（运行时由宿主注入）与 devDependency（编译期钉一份）；`autoInstallPeers: false`，peer 不会自动安装。编译期钉在 npm 的 `latest` 线（`0.2.2-rc.5`，pi-ai `^1.3.0`），peer 覆盖 0.1.7-rc、0.2.0-rc、0.2.2-rc 与 0.2.3-alpha 四条宿主线。
+- cordis 的 peer 写成三条线的并集：`~4.0.4 || ~4.1.0 || ^4.2.0-alpha.3`；schemastery 同理 `^3.18.4 || ~3.19.0 || ^3.20.0-alpha.3`。只有一份 cordis 时，`declare module` 的服务增强才不会被劈成两半。
+- 0.2.2-rc 线的 `dsh-llm`/`dsh-storage-domain` 等包带有 `@deepseek-ai/dsh-error`、`dsh-scope`、`dsh-session` 之类的 peer；`autoInstallPeers: false` 下这些也要在 devDependencies 里显式钉一份，否则 `tsc` 解析不到传递类型。
+- `zod` 钉 `4.6.6`：0.2.2-rc 线的 `dsh-storage-domain` / `dsh-client-connection` 依赖这个精确版本，工作区里出现第二份 zod 会让 schema 类型对不上。
 - volatile 配置字段的取值一律走 `.get()`（`config.<field>.get()`），因为它交到插件手上时是引用而不是普通值；`Config` 接口按宿主 `.d.ts` 的写法把这些字段声明成 `Volatile<T>`，schema 那一边则直接 `.volatile()`。注意 `ctx.plugin()` 的 config 参数类型取自 `apply` 的第二个参数，所以程序化挂载要传 schema 解析后的配置，或者由 `ctx.plugin(plugin, raw as never)` 交给注册表解析。
-- pi-ai 只能有一份：宿主 `dsh-llm-pi-ai` 声明的范围是权威。`devDependencies` 钉的必须逐字等于它（编译期就对着这一份）；`peerDependencies` 则是「本包接受哪些宿主线」的并集，要一并覆盖每条宿主线自己钉的范围——0.1.7-rc 线是 `^0.85.1`，0.2.0-rc 线是 `^0.87.1`，所以 peer 写 `^0.85.1 || ^0.87.1`。少了这一截，0.1.7 的宿主会拿到 unmet peer 或第二份 pi-ai。两段都由 `pnpm run sync:pi-ai` 写，各段的期望值见 `scripts/compat/checks/pi-ai.mjs`。
+- pi-ai 只能有一份：宿主 `dsh-llm-pi-ai` 声明的范围是权威。`devDependencies` 钉的必须逐字等于它（编译期就对着这一份，0.2.2-rc.5 是 `^1.3.0`）；`peerDependencies` 则是「本包接受哪些宿主线」的并集，要一并覆盖每条宿主线自己钉的范围——0.1.7-rc 线是 `^0.85.1`，0.2.0-rc 线是 `^0.87.1`，0.2.2-rc 线是 `^1.3.0`，0.2.3-alpha 线是 `^1.8.0`，所以 peer 写 `^0.85.1 || ^0.87.1 || ^1.3.0 || ^1.8.0`。少了这一截，旧线宿主会拿到 unmet peer 或第二份 pi-ai。两段都由 `pnpm run sync:pi-ai` 写，各段的期望值见 `scripts/compat/checks/pi-ai.mjs`。
 - `zod`、`@earendil-works/pi-ai` 等留在 external，不打进产物。
 
 ## 发布

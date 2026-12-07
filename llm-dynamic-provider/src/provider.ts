@@ -6,10 +6,10 @@ import { openAIResponsesApi } from '@earendil-works/pi-ai/api/openai-responses.l
 import type { Api, Model, Provider, ProviderStreams } from '@earendil-works/pi-ai'
 import { credentialRef } from '@deepseek-ai/dsh-credentials'
 import { launchEnvironmentOf } from '@deepseek-ai/dsh-launch-environment'
-import { assertUsableApiKey, LlmError, resolveRetryPolicy } from '@deepseek-ai/dsh-llm'
+import { LlmError, resolveRetryPolicy } from '@deepseek-ai/dsh-llm'
 import type { Context } from '@deepseek-ai/cordis'
 import type { ResolvedPiAiProviderProfile } from '@deepseek-ai/dsh-llm-pi-ai'
-import { discoverEndpoint, enrichModels, resolveDiscoveryConfig, catalogReasoningEfforts } from 'dsh-llm-discovery/engine'
+import { assertUsableApiKey, discoverEndpoint, enrichModels, resolveDiscoveryConfig, catalogReasoningEfforts } from 'dsh-llm-discovery/engine'
 import type { DiscoveredModel } from 'dsh-llm-discovery/engine'
 import type { Config, RouteProfile } from './config.ts'
 
@@ -24,6 +24,21 @@ const PROTOCOLS: Readonly<Record<string, () => ProviderStreams>> = {
 /** pi-ai's sizing defaults, mirrored so a discovered model is always fully sized. */
 const DEFAULT_CONTEXT_WINDOW = 262_144
 const DEFAULT_MAX_TOKENS = 32_768
+
+/**
+ * Image budgets for a route this plugin assembles. The 0.2.3-alpha host line
+ * renamed the per-image cap from `requestImageMaxBytes` to `maxImageBytes` and
+ * added three count budgets to its resolved profile; the 0.2.0-rc line reads
+ * the first spelling and ignores the rest. Carrying both keeps one build
+ * correct on either line, and matches llm-pi-ai's own defaults.
+ */
+const IMAGE_POLICY = {
+  maxRequestImages: 50,
+  imageOffloadCountQuantum: 10,
+  requestImageBudgetCount: 20,
+  requestImageMaxBytes: 1024 * 1024,
+  maxImageBytes: 1024 * 1024,
+} as const
 
 /** A profile this plugin assembled, with two invariants the harness contract does not state: `piProvider` is always built here (a route that could not be */
 export interface DynamicProviderProfile extends ResolvedPiAiProviderProfile {
@@ -83,7 +98,7 @@ export function assembleProfile(routeName: string, route: RouteProfile, models: 
     throw new LlmError(
       `llm-dynamic-provider: route "${routeName}" names api "${route.api}", which this build cannot serve;`
       + ` supported protocols are ${Object.keys(PROTOCOLS).join(', ')}`,
-      'UNSUPPORTED_PROTOCOL',
+      'DISCOVERY_UNSUPPORTED',
     )
   }
   const displayName = route.displayName ?? routeName
@@ -105,10 +120,10 @@ export function assembleProfile(routeName: string, route: RouteProfile, models: 
     // 无凭证路由用占位密钥推流，空的 Authorization 头把它从请求里抹掉。
     ...(route.apiKeyEnv === undefined && route.api === 'openai-completions' ? { headers: { authorization: '' } } : {}),
     streamIdleTimeoutMs: 300_000,
-    // 图片预算对齐 llm-pi-ai 的默认值。
+    // 图片预算对齐 llm-pi-ai 的默认值（两条宿主线的字段名都写，见 IMAGE_POLICY）。
+    ...IMAGE_POLICY,
     maxRequestImageBytes: 20 * 1024 * 1024,
     requestImagePixelBudget: 2048 * 2048,
-    requestImageMaxBytes: 1024 * 1024,
     retryPolicy: resolveRetryPolicy(undefined, `llm-dynamic-provider: route "${routeName}" retryPolicy`),
     configuredMaxTokens: new Map(),
     modelErrors: new Map(),
@@ -143,7 +158,7 @@ export async function discoverDynamicProviders(
         },
         discovery,
       )
-      if (raw.length === 0) throw new LlmError(`endpoint "${route.baseURL}" advertises no models`, 'DISCOVERY_EMPTY')
+      if (raw.length === 0) throw new LlmError(`endpoint "${route.baseURL}" advertises no models`, 'DISCOVERY_FAILED')
       const piEnriched = discovery.enrichment ? enrichModels(raw) : [...raw]
       // Anything the bundled pi-ai catalog still leaves undisclosed comes from
       // the models.dev facts.

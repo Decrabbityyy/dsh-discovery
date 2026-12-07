@@ -55,7 +55,12 @@ describe('catalog refresh interval from the Loader config', () => {
     const setIntervalSpy = vi.spyOn(globalThis, 'setInterval')
     const clearIntervalSpy = vi.spyOn(globalThis, 'clearInterval')
     const fiber = await boot({ catalogRefreshIntervalMinutes: 1440 })
-    const ref = (fiber.config as { catalogRefreshIntervalMinutes: VolatileRef<number> }).catalogRefreshIntervalMinutes
+    // 4.1 keeps the raw config on `fiber.config`; the schema-resolved refs (what
+    // `apply` received) live on the fiber's effective config.
+    const effective = (fiber as unknown as {
+      _effectiveConfig: { catalogRefreshIntervalMinutes: VolatileRef<number> }
+    })._effectiveConfig
+    const ref = effective.catalogRefreshIntervalMinutes
     expect(timerCalls(setIntervalSpy, MINUTES_1440_MS)).toBe(1)
 
     // Loader 的做法：把新值点进引用，再只对这个 fiber 派发。

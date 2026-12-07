@@ -4,13 +4,14 @@
 
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
-## [未发布]
+## [0.3.0] - 2026-12-08
 
 ### 破坏性变更
 
 - **浏览器面端点现在都先过鉴权。** 之前 `/ui-settings-discovery/catalog`、`/ui-settings-discovery/catalog/status`、`/llm-dynamic-provider/routes`、`/llm-dynamic-provider/probe` 是裸 HTTP 路由（任何能打开这个端口的人都能读目录、写路由、让宿主去探测）。现在每条路由进门前先调 `connection.requestRejection(request)`：没有会话 cookie 或来源不被信任时直接 401/403，handler 一行都不会执行。调用方必须带浏览器会话（`GET` 那半边也改成了 `POST`）。
 - **目录两条路由改由 `dsh-llm-discovery` 提供，路径随之变成 `/llm-discovery/catalog` 与 `/llm-discovery/catalog/status`。** 目录服务本来就归它所有，设置页插件不该自己注册 HTTP 端点；那个包的宿主入口现在只剩一个 Loader row，页面照旧从同一份目录读数据。
   - 顺带记录一条宿主限制：`connection.rpc.handle(...)`（插件自定义 RPC 通道）在插件侧不可用——它内部拿 connection 服务自己 fiber 的 ctx 去访问 `webServer`（那个 fiber 只 inject 了 `credentials`），任何插件调用都会抛 `cannot get property "webServer" without inject`。可用的鉴权面是 `requestRejection` / `fetch.register`，本次走前者。
+- **三个包的 `./invariant` 空入口删除。** 0.2.2-rc 与 0.2.3-alpha 宿主线都不再提供 `@deepseek-ai/dsh-invariants`（最后版本 `0.2.0-rc.2`），`dsh-invariants` 的 peer/devDependency 与三个 `src/invariant.ts` 一并移除。它本来就是空实现，bundle patch 也从未挂过这一行；只在 0.1.7/0.2.0 旧宿主上引用该子路径的调用方需要改。
 
 ### 新增
 
@@ -19,10 +20,24 @@
 - **端点自报的图片支持也一起读。** 同一行的 `supports_images`（LiteLLM 的 `supports_vision`、`supports_image_input` 也认，只认布尔值）读成契约里的 `inputModalities`：`true` → `text + image`，`false` → 只文本，没报就交给目录。采纳时写进 `input`，动态路由装配 pi-ai 模型时也按它决定 `model.input`。
 - **「模型发现」页与动态路由都以端点声明为准。** 探测回复里带了 `reasoningEfforts`/`inputModalities` 时，结果表两列与采纳写入的内容都以端点为准（目录条目只在端点没报时作数）；`dsh-llm-dynamic-provider` 装配 pi-ai 模型时同理，`reasoning`/`thinkingLevelMap`/`input` 先用端点声明。
 
+### 修复
+
+- **0.2.3-alpha 宿主线上两个宿主半边插件加载失败。** `@deepseek-ai/dsh-llm` 在 0.2.2-rc.3 移除了 `normalizeApiKey` 与 `assertUsableApiKey`（0.2.3-alpha 的升级指南把前者指向 `@deepseek-ai/dsh-credentials`，但 0.2.0-rc 与 0.2.2-rc 线上那个包都不导出它，只有 alpha 线导出），插件在 ESM 链接阶段就报 `does not provide an export named ...`，整行插件挂不上。两个包现在自己校验草稿/已存密钥（`llm-discovery` 的 `engine/api-key.ts`，经 `./engine` 共用给动态路由），不再依赖宿主提供这两个函数；四条宿主线走同一套 header 合法性规则（去掉首尾空白、只接受可打印 ASCII）。
+- **动态路由装配的图片预算在 0.2.3-alpha 上会算出 `NaN`。** 该线的已解析档案把 `requestImageMaxBytes` 换成 `maxImageBytes`，并新增 `maxRequestImages` / `imageOffloadCountQuantum` / `requestImageBudgetCount` 三个必填字段；插件现在把两套字段一起写上（旧线读旧的、新线读新的），图片请求的每图字节预算不再落空。
+- **探测 offer 丢掉调用方的取消信号。** 0.2.3-alpha 把 `registerModelDiscovery` 的回调改成 `(request, signal)`；两个包都把 `signal` 透传进 `discoverEndpoint`，中止探测时不再白跑完端点阶梯。
+- 两个自定义失败码改成宿主内建码：`UNSUPPORTED_PROTOCOL` → `DISCOVERY_UNSUPPORTED`、`DISCOVERY_EMPTY` → `DISCOVERY_FAILED`（0.2.3-alpha 的 `LlmError` 只接受内建码）。
+
 ### 依赖
 
+- **编译期副本迁到 npm `latest` 线 `0.2.2-rc.5`。** 三个包的 `@deepseek-ai/dsh-*` devDependencies 一并升到 `^0.2.2-rc.5`，cordis 到 `~4.1.0`，schemastery 到 `~3.19.0`，pi-ai 到 `^1.3.0`（当前解析为 1.8.0），zod 钉 `4.6.6`——`dsh-storage-domain` / `dsh-client-connection` 依赖这个精确版本，两份 zod 会让 schema 类型对不上。0.2.2-rc 的包把 `dsh-error`、`dsh-scope`、`dsh-session` 等放在 peer 上，而工作区 `autoInstallPeers: false`，这些也补进了 devDependencies 供 `tsc` 解析。
+- peer 范围覆盖四条宿主线：`@deepseek-ai/dsh-*` 为 `^0.1.7-rc.1 || ^0.2.0-rc.2 || ^0.2.2-rc.5 || ^0.2.3-alpha.4`；cordis 为 `~4.0.4 || ~4.1.0 || ^4.2.0-alpha.3`；schemastery 为 `^3.18.4 || ~3.19.0 || ^3.20.0-alpha.3`；pi-ai 为 `^0.85.1 || ^0.87.1 || ^1.3.0 || ^1.8.0`。
 - 需要宿主提供 connection 服务（`ctx.connection.requestRejection`）。没有它时这些路由不注册（页面读目录/探测会报通道不可用），插件其余部分照常工作。
 - 宿主契约（`LlmDiscoveredModel` / `llm.discoverModels`）不需要改动：档位走插件自己的路由，`inputModalities` 本来就在契约里。
+
+### 开发
+
+- 测试里补全探测结果所用的内置 pi-ai 目录从 0.87 换到 1.8：旧的 `deepseek-v4-flash` 条目在 1.8 目录里没有名称/容量，断言改用 `anthropic.claude-fable-5`；这类断言跟着编译副本的目录走，升级 pi-ai 时需要一起改。
+- cordis 4.1 把原始配置留在 `fiber.config`，schema 解析后的 volatile 引用在 fiber 的 effective config 上；`tests/volatile.ts` 的调用方（`settings.spec.ts`、动态路由的 `settings-stub.ts`）改从 effective config 取引用。
 
 ## [0.2.1] - 2026-10-15
 
@@ -130,6 +145,7 @@
 
 - Harness 依赖改为从 npm 的发布频道解析，不再需要 checkout Harness 源码；CI 相应简化为单仓库的安装 → 测试 → 构建 → 发布。
 
+[0.3.0]: https://github.com/Decrabbityyy/dsh-discovery/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/Decrabbityyy/dsh-discovery/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/Decrabbityyy/dsh-discovery/compare/v0.1.2...v0.2.0
 [0.1.2]: https://github.com/Decrabbityyy/dsh-discovery/releases/tag/v0.1.2

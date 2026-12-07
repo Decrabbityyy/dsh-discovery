@@ -27,7 +27,7 @@ const CSS_VIRTUAL_SUFFIX = '.mjs'
 
 export default defineConfig([{
   // The node half: plain ESM library entries.
-  entry: ['src/index.ts', 'src/invariant.ts'],
+  entry: ['src/index.ts'],
   outDir: 'lib',
   format: ['esm'],
   deps: { neverBundle: [/^@deepseek-ai\//, 'react', 'react-dom'], alwaysBundle: ['dsh-llm-discovery/catalog/models-dev', 'dsh-llm-discovery/vocabulary'] },

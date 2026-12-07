@@ -22,7 +22,7 @@
 
 ## 安装
 
-要求 `dsh` 0.1.7-rc 或 0.2.0-rc 宿主线，且只适用于 Web profile。`dsh-llm-discovery` 是本插件的前置依赖，必须作为 profile 的直接依赖装一次（只作为传递依赖装进 `node_modules` 不会挂上它的 bundle 层，页面就不会出现）：
+要求 `dsh` 0.1.7-rc、0.2.0-rc、0.2.2-rc 或 0.2.3-alpha 宿主线，且只适用于 Web profile。`dsh-llm-discovery` 是本插件的前置依赖，必须作为 profile 的直接依赖装一次（只作为传递依赖装进 `node_modules` 不会挂上它的 bundle 层，页面就不会出现）：
 
 ```sh
 dsh plugin --profile web add dsh-llm-discovery

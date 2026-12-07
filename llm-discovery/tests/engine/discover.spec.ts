@@ -66,11 +66,11 @@ describe('discoverEndpoint draft validation', () => {
 describe('discoverEndpoint enrichment switch', () => {
   it('fills undisclosed fields from the bundled catalog by default', async () => {
     const server = await startProbeServer({
-      '/models': { body: JSON.stringify({ data: [{ id: 'deepseek-v4-flash' }] }) },
+      '/models': { body: JSON.stringify({ data: [{ id: 'anthropic.claude-fable-5' }] }) },
     })
     try {
       await expect(discoverEndpoint({ baseURL: server.url }, config)).resolves.toEqual([
-        { id: 'deepseek-v4-flash', name: 'DeepSeek V4 Flash', contextWindow: 1_000_000, maxTokens: 384_000 },
+        { id: 'anthropic.claude-fable-5', name: 'Claude Fable 5', contextWindow: 1_000_000, maxTokens: 128_000 },
       ])
     } finally {
       await server.close()
@@ -79,11 +79,11 @@ describe('discoverEndpoint enrichment switch', () => {
 
   it('returns bare ids untouched when enrichment is disabled', async () => {
     const server = await startProbeServer({
-      '/models': { body: JSON.stringify({ data: [{ id: 'deepseek-v4-flash' }] }) },
+      '/models': { body: JSON.stringify({ data: [{ id: 'anthropic.claude-fable-5' }] }) },
     })
     try {
       const bare = resolveDiscoveryConfig({ enrichment: false })
-      await expect(discoverEndpoint({ baseURL: server.url }, bare)).resolves.toEqual([{ id: 'deepseek-v4-flash' }])
+      await expect(discoverEndpoint({ baseURL: server.url }, bare)).resolves.toEqual([{ id: 'anthropic.claude-fable-5' }])
     } finally {
       await server.close()
     }

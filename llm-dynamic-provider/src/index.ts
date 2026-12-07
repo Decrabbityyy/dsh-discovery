@@ -1,6 +1,6 @@
 import type { Context } from '@deepseek-ai/cordis'
 import { launchEnvironmentOf } from '@deepseek-ai/dsh-launch-environment'
-import { assertUsableApiKey, LlmError } from '@deepseek-ai/dsh-llm'
+import { LlmError } from '@deepseek-ai/dsh-llm'
 import type { AdapterRegistrationHandle } from '@deepseek-ai/dsh-llm'
 import { PiAiAdapter } from '@deepseek-ai/dsh-llm-pi-ai'
 import { authContextFrom, credentialStoreFrom } from './auth.ts'
@@ -12,7 +12,7 @@ import type { Config, RouteProfile } from './config.ts'
 import { discoverDynamicProviders } from './provider.ts'
 import type { DynamicProviderProfile } from './provider.ts'
 import { loaderEntryId, onVolatileUpdate } from 'dsh-llm-discovery/loader-config'
-import { catalogReasoningEfforts, discoverEndpoint, enrichModels, resolveDiscoveryConfig } from 'dsh-llm-discovery/engine'
+import { assertUsableApiKey, catalogReasoningEfforts, discoverEndpoint, enrichModels, resolveDiscoveryConfig } from 'dsh-llm-discovery/engine'
 import { CATALOG_SERVICE, DYNAMIC_PROBE_PATH, DYNAMIC_ROUTES_PATH, messageOf, readJsonBody, rejectUnauthorized, ROUTE_PATTERN, sendError, sendJson } from 'dsh-llm-discovery/vocabulary'
 import type { CatalogStatus, ConnectionGateFace, RouteResponse, SharedCatalog, WebServerRouteFace } from 'dsh-llm-discovery/vocabulary'
 
@@ -82,8 +82,8 @@ export function apply(ctx: Context, config?: Config): void {
   // down to its contract fields, so a browser sees them only once the contract
   // carries them.
   const discovery = resolveDiscoveryConfig(config)
-  ctx.llm.registerModelDiscovery(DYNAMIC_NS, async (request) => {
-    const raw = await discoverEndpoint(request, discovery)
+  ctx.llm.registerModelDiscovery(DYNAMIC_NS, async (request, signal) => {
+    const raw = await discoverEndpoint({ ...request, ...(signal === undefined ? {} : { signal }) }, discovery)
     const enriched = discovery.enrichment ? enrichModels(raw) : [...raw]
     return enriched.map((model) => {
       const fact = catalog.factsOf(model.id)

@@ -34,7 +34,12 @@ const SECTIONS = ['peerDependencies', 'devDependencies']
  * Written as the range that line's `@deepseek-ai/dsh-llm-pi-ai` declares; keep
  * it in step with the `dsh-*` peer unions in the package manifests.
  */
-export const OTHER_HOST_LINES = ['^0.85.1'] // 0.1.7-rc.2 line
+export const OTHER_HOST_LINES = [
+  '^0.85.1', // 0.1.7-rc.2 line
+  '^0.87.1', // 0.2.0-rc.2 line
+  '^1.3.0', // 0.2.2-rc.5 line (the copy this workspace compiles against)
+  '^1.8.0', // 0.2.3-alpha.4 line
+]
 
 /** The range a `peerDependencies` entry must declare: every line, oldest first. */
 export function expectedPeerRange(authority) {
@@ -63,7 +68,12 @@ function compareRanges(left, right) {
  * workspace compiles against; `null` when nothing is installed yet.
  */
 export function authorityOf(packages) {
-  for (const pkg of packages) {
+  // Prefer a package that pins the adapter in devDependencies: that is the copy
+  // this workspace actually compiles against. A package that merely sees it
+  // through NODE_PATH (a dsh shell) must not lend its host channel to the
+  // authority, or the same tree reports different results per shell.
+  const pinned = packages.filter((pkg) => pkg.manifest.devDependencies?.[AUTHORITY] !== undefined)
+  for (const pkg of [...pinned, ...packages]) {
     const installed = installedPackage(pkg.dir, AUTHORITY)
     if (installed === null) continue
     const manifest = readJson(join(installed.dir, 'package.json'))

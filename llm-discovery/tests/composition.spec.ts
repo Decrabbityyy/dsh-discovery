@@ -62,7 +62,7 @@ describe('real Loader composition', () => {
   // time; cold caches can trip the default 5s budget.
   it('boots from a cordis.yml row and answers the discovery namespace', { timeout: 60_000 }, async () => {
     const server = await startProbeServer({
-      '/models': { body: JSON.stringify({ data: [{ id: 'deepseek-v4-flash' }, { id: 'acme-local' }] }) },
+      '/models': { body: JSON.stringify({ data: [{ id: 'anthropic.claude-fable-5' }, { id: 'acme-local' }] }) },
     })
     try {
       const loaded = await loadYaml([
@@ -76,7 +76,7 @@ describe('real Loader composition', () => {
         .map(entry => entry.options.name)
       expect(unloaded).toEqual([])
       await expect(loaded.llm.discoverModels(DISCOVERY_NAMESPACE, { baseURL: server.url })).resolves.toEqual([
-        { id: 'deepseek-v4-flash', name: 'DeepSeek V4 Flash', contextWindow: 1_000_000, maxTokens: 384_000 },
+        { id: 'anthropic.claude-fable-5', name: 'Claude Fable 5', contextWindow: 1_000_000, maxTokens: 128_000 },
         { id: 'acme-local' },
       ])
     } finally {

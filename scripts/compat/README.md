@@ -35,11 +35,13 @@ pnpm run release:prep
 
 ## 宿主树
 
-peer 范围覆盖 0.1.7-rc 与 0.2.0-rc 两条宿主线，针对要跑的宿主各预检一次就够：
+peer 范围覆盖 0.1.7-rc、0.2.0-rc、0.2.2-rc 与 0.2.3-alpha 四条宿主线，针对要跑的宿主各预检一次就够：
 
 ```sh
 node scripts/compat/check.mjs --host .compat/hosts/next   # 0.1.7-rc.2
 node scripts/compat/check.mjs --host <0.2.0-rc.2 的依赖闭包>   # 0.2.0-rc.2
+node scripts/compat/check.mjs --host .compat/hosts/latest   # 0.2.2-rc.5
+node scripts/compat/check.mjs --host .compat/hosts/alpha   # 0.2.3-alpha.4
 ```
 
 这棵树是 git 忽略的本地产物，把宿主闭包装进去就行：
@@ -81,7 +83,7 @@ npm install --prefix .compat/hosts/next --ignore-scripts
 
 `@earendil-works/pi-ai` 由宿主决定：宿主把 `ResolvedPiAiProviderProfile` 连同它那份 `Provider` 类型一起交回来，编译期用另一份就会撞类型。权威是所钉 `@deepseek-ai/dsh-llm-pi-ai` 自己声明的 pi-ai 范围。
 
-两段声明的期望值不一样：`devDependencies` 是编译期对着的那一份，必须逐字等于权威范围；`peerDependencies` 是「本包接受哪些宿主线」，必须覆盖每条受支持宿主线自己钉的范围（0.1.7-rc 线 `^0.85.1`、0.2.0-rc 线 `^0.87.1`，合成 `^0.85.1 || ^0.87.1`）。peer 少写一截的话，旧线宿主会拿到 unmet peer 或第二份 pi-ai——正是这一项要防的事。列在 `checks/pi-ai.mjs` 的 `OTHER_HOST_LINES` 里。
+两段声明的期望值不一样：`devDependencies` 是编译期对着的那一份，必须逐字等于权威范围；`peerDependencies` 是「本包接受哪些宿主线」，必须覆盖每条受支持宿主线自己钉的范围（0.1.7-rc 线 `^0.85.1`、0.2.0-rc 线 `^0.87.1`、0.2.2-rc 线 `^1.3.0`、0.2.3-alpha 线 `^1.8.0`，合成 `^0.85.1 || ^0.87.1 || ^1.3.0 || ^1.8.0`）。peer 少写一截的话，旧线宿主会拿到 unmet peer 或第二份 pi-ai——正是这一项要防的事。列在 `checks/pi-ai.mjs` 的 `OTHER_HOST_LINES` 里。
 
 ```sh
 pnpm run sync:pi-ai               # 按段写：peer 并集、dev 权威范围
