@@ -72,17 +72,19 @@ npm install --prefix .compat/hosts/next --ignore-scripts
 `.github/workflows/compat-watch.yml` 每天 09:00（新加坡时间，01:00 UTC）解析 `@deepseek-ai/dsh` 的 `latest`、`next` 与 `alpha` 三个 dist-tag，为每个版本装一棵真实宿主闭包（按 `<channel>-<version>` 缓存），然后跑两件事：
 
 ```sh
-node scripts/compat/check.mjs --host .compat/hosts/<channel> --require-host
+node scripts/compat/check.mjs --host .compat/hosts/<channel> --require-host --no-tests
 node scripts/compat/host-smoke.mjs --host .compat/hosts/<channel>
 ```
 
-`host-smoke` 把构建产物临时放进宿主树的 `node_modules`，让 Node 用**宿主自己的** `@deepseek-ai/*` 副本链接各入口——这正是 0.2.3-alpha 移除 `normalizeApiKey` 时实际挂掉的那一步。任一命令失败时，对应 channel 的 job 直接标红（GitHub 的 workflow 失败通知就是信号），不创建 issue。
+`--no-tests` 让宿主面检查只看要发布的源码；测试里的浏览器模块替身（例如 `apply.client.spec.ts` 引入 `dsh-client-ui-slots` 来模拟模块表）不属于宿主交付面，仍由 `types` 一项按工作区的 devDependencies 编译。`host-smoke` 把构建产物临时放进宿主树的 `node_modules`，让 Node 用**宿主自己的** `@deepseek-ai/*` 副本链接各入口——这正是 0.2.3-alpha 移除 `normalizeApiKey` 时实际挂掉的那一步。任一命令失败时，对应 channel 的 job 直接标红（GitHub 的 workflow 失败通知就是信号），不创建 issue。
+
+成功一次后，工作流会保存一个 `dsh-tested-<channel>-<version>-<commit>` 的小缓存标记；下一次日常运行时如果上游 tag 和插件树都没变，对应 channel 直接 skip，不再装宿主闭包、不再跑门禁。`workflow_dispatch` 的 `force=true` 可以强制重测。
 
 手动触发：`gh workflow run compat-watch.yml`。本地复现某个 channel：
 
 ```sh
 npm install --prefix .compat/hosts/alpha --ignore-scripts "@deepseek-ai/dsh@$(npm view @deepseek-ai/dsh@alpha version)"
-node scripts/compat/check.mjs --host .compat/hosts/alpha --require-host
+node scripts/compat/check.mjs --host .compat/hosts/alpha --require-host --no-tests
 node scripts/compat/host-smoke.mjs --host .compat/hosts/alpha
 ```
 

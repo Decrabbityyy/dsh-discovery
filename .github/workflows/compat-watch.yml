@@ -9,6 +9,11 @@ on:
     # 09:00 Asia/Singapore; GitHub cron is UTC.
     - cron: '0 1 * * *'
   workflow_dispatch:
+    inputs:
+      force:
+        description: Test even when this exact version and commit were already tested
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -45,7 +50,28 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "testing @deepseek-ai/dsh@$version (${{ matrix.channel }})"
 
+      # A successful run saves this tiny marker. It is keyed by channel+version+
+      # commit, so an unchanged upstream tag and an unchanged plugin tree skip
+      # the whole matrix instead of reinstalling a host closure every day.
+      - name: Restore the tested marker
+        id: tested
+        uses: actions/cache/restore@v4
+        with:
+          path: .compat/tested/${{ matrix.channel }}.json
+          key: dsh-tested-${{ matrix.channel }}-${{ steps.version.outputs.version }}-${{ github.sha }}
+
+      - name: Decide whether to run
+        id: gate
+        run: |
+          if [ "${{ steps.tested.outputs.cache-hit }}" = "true" ] && [ "${{ inputs.force }}" != "true" ]; then
+            echo "skip=true" >> "$GITHUB_OUTPUT"
+            echo "already tested @deepseek-ai/dsh@${{ steps.version.outputs.version }} at ${{ github.sha }}; skipping" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "skip=false" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Cache the host closure
+        if: steps.gate.outputs.skip != 'true'
         id: cache
         uses: actions/cache@v4
         with:
@@ -53,20 +79,41 @@ jobs:
           key: dsh-host-${{ matrix.channel }}-${{ steps.version.outputs.version }}
 
       - name: Install the host closure
-        if: steps.cache.outputs.cache-hit != 'true'
+        if: steps.gate.outputs.skip != 'true' && steps.cache.outputs.cache-hit != 'true'
         run: |
           npm install --prefix ".compat/hosts/${{ matrix.channel }}" \
             --ignore-scripts --no-audit --no-fund \
             "@deepseek-ai/dsh@${{ steps.version.outputs.version }}"
 
       - name: Install the workspace
+        if: steps.gate.outputs.skip != 'true'
         run: pnpm install --frozen-lockfile
 
       - name: Build the plugins
+        if: steps.gate.outputs.skip != 'true'
         run: pnpm -r run build
 
       - name: Compatibility gate
-        run: node scripts/compat/check.mjs --host ".compat/hosts/${{ matrix.channel }}" --require-host
+        if: steps.gate.outputs.skip != 'true'
+        # Host-surface checks cover the shipped source; test shims are compiled
+        # by the `types` check against the workspace's devDependencies instead.
+        run: node scripts/compat/check.mjs --host ".compat/hosts/${{ matrix.channel }}" --require-host --no-tests
 
       - name: Runtime smoke
+        if: steps.gate.outputs.skip != 'true'
         run: node scripts/compat/host-smoke.mjs --host ".compat/hosts/${{ matrix.channel }}"
+
+      - name: Mark this version tested
+        if: steps.gate.outputs.skip != 'true'
+        run: |
+          mkdir -p .compat/tested
+          printf '{"channel":"%s","version":"%s","sha":"%s"}\n' \
+            "${{ matrix.channel }}" "${{ steps.version.outputs.version }}" "${{ github.sha }}" \
+            > ".compat/tested/${{ matrix.channel }}.json"
+
+      - name: Save the tested marker
+        if: steps.gate.outputs.skip != 'true' && steps.tested.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: .compat/tested/${{ matrix.channel }}.json
+          key: dsh-tested-${{ matrix.channel }}-${{ steps.version.outputs.version }}-${{ github.sha }}
